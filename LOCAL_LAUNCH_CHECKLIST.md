@@ -46,6 +46,12 @@ The backend runs outside Docker in IntelliJ, so set `RUSTFS_ACCESS_KEY` and
 `src/main/resources/docker/.env`. The defaults in `application.properties` are only for tests
 and do not match the Docker credentials.
 
+Backend secrets that are not in the run configuration (Web Push VAPID keys) go in `.env.local`
+at the repository root, as `KEY=value` lines (gitignored; copy `.env.local.example`). Spring
+loads it through `spring.config.import=optional:file:./.env.local[.properties]`; a real
+environment variable with the same name wins. Without the file, Web Push answers
+`PUSH_SERVICE_NOT_CONFIGURED`.
+
 Existing product image URLs are not rewritten when changing S3 endpoints. The old LocalStack
 bucket has no objects to copy, so re-upload product images (for example with `dataLoader.py`);
 the frontend must load them from `localhost:9000` instead of `localhost:4566`.
