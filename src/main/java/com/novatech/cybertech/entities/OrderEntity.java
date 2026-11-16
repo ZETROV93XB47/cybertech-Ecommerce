@@ -126,6 +126,17 @@ public class OrderEntity extends BaseEntity<Long> {
     private DiscountTermsSnapshot discountTerms;
 
     /**
+     * Loyalty tier whose reward pays this order ({@link #discountKey} is then
+     * {@code LOYALTY_<tierKey>}); null without reward. Never combined with a campaign.
+     */
+    @Column(name = "loyaltyTierKey")
+    private String loyaltyTierKey;
+
+    /** Points the reward cost, taken at placement; given back if the order is canceled or refunded. */
+    @Column(name = "loyaltyPointsSpent")
+    private Integer loyaltyPointsSpent;
+
+    /**
      * Indicative delivery dates (both inclusive) for {@link #shippingProvider} / {@link #shippingType},
      * set when the order is placed or modified from its {@link #orderDate}. Null on orders placed
      * before the estimate existed.

@@ -13,6 +13,15 @@ public final class ApiErrorExamples {
     public static final String DISCOUNT_USAGE_LIMIT_DESCRIPTION =
             "; or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)";
 
+    public static final String LOYALTY_REWARD_NOT_COMBINABLE_DESCRIPTION =
+            "; or loyaltyTierKey sent with a campaign (LOYALTY_REWARD_NOT_COMBINABLE): discountKey must then be NO_DISCOUNT";
+
+    public static final String LOYALTY_REWARD_CONFLICT_DESCRIPTION =
+            "; or not enough available loyalty points for the reward (INSUFFICIENT_LOYALTY_POINTS), or a products subtotal below"
+                    + " the reward's minimum (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED)";
+
+    public static final String LOYALTY_TIER_NOT_FOUND_DESCRIPTION = "No active loyalty tier has this loyaltyTierKey (LOYALTY_TIER_NOT_FOUND)";
+
     public static final String NOT_ENOUGH_STOCK_EXAMPLE_NAME = "NOT_ENOUGH_STOCK";
 
     public static final String NOT_ENOUGH_STOCK_EXAMPLE = """

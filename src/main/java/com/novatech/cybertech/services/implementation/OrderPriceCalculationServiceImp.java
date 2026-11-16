@@ -96,7 +96,8 @@ public class OrderPriceCalculationServiceImp implements OrderPriceCalculationSer
 
         // Include shipping cost computed via ShippingProviderStrategyFactory in final order price (previously omitted)
         final ShippingProviderService shippingStrategy = shippingStrategy(request.getShippingProvider());
-        final BigDecimal shippingCost = shippingCostOf(shippingStrategy, request.getShippingType());
+        // A loyalty reward with free shipping zeroes the fee, whatever the provider and type.
+        final BigDecimal shippingCost = context.grantsFreeShipping() ? zero() : shippingCostOf(shippingStrategy, request.getShippingType());
 
         final BigDecimal discountAmount = computeDiscount(baseAmount, request.getItems(), context);
 

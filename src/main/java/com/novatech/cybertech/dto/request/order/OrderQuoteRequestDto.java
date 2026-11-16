@@ -36,4 +36,7 @@ public class OrderQuoteRequestDto {
     @NotBlank
     @Schema(description = "Campaign to apply; NO_DISCOUNT when omitted.", defaultValue = NO_DISCOUNT_KEY)
     private String discountKey = NO_DISCOUNT_KEY;
+
+    @Schema(description = "Loyalty tier whose reward to use (GET /loyalty/tiers); its points are spent when the order is placed. Never combined with a campaign: discountKey must then be NO_DISCOUNT.", example = "GOLD", nullable = true)
+    private String loyaltyTierKey;
 }

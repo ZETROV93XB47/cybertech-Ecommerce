@@ -1,5 +1,6 @@
 package com.novatech.cybertech.batch.task;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.batch.base.BaseTasklet;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.UserEntity;
@@ -62,6 +63,9 @@ class CancelAllPendingOrdersByTimeTaskletTest {
 
     @Mock
     private StockService stockService;
+
+    @Mock
+    private LoyaltyService loyaltyService;
 
     @InjectMocks
     private CancelAllPendingOrdersByTimeTasklet tasklet;
@@ -139,6 +143,10 @@ class CancelAllPendingOrdersByTimeTaskletTest {
             assertThat(o1.getStatus()).isEqualTo(OrderStatus.CANCELED);
             assertThat(o2.getStatus()).isEqualTo(OrderStatus.CANCELED);
             assertThat(o3.getStatus()).isEqualTo(OrderStatus.CANCELED);
+            // Each canceled order gives back the points its loyalty reward cost.
+            verify(loyaltyService).restoreRedeemedPoints(o1);
+            verify(loyaltyService).restoreRedeemedPoints(o2);
+            verify(loyaltyService).restoreRedeemedPoints(o3);
         }
 
         @SuppressWarnings("unchecked")

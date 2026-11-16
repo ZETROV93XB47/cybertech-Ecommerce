@@ -1,5 +1,11 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.DiscountContext;
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.entities.enums.DiscountCalculationType;
+import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
+import static org.mockito.ArgumentMatchers.eq;
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.BankCardValidationDto;
 import com.novatech.cybertech.dto.data.OrderValidationDto;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
@@ -89,10 +95,13 @@ class OrderCreationTransactionalDelegateImpTest {
 
     private String keycloakId;
 
+    @Mock
+    private LoyaltyService loyaltyService;
+
     @BeforeEach
     void setUp() {
         delegate = new OrderCreationTransactionalDelegateImp(
-                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService);
+                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService);
         keycloakId = "kc-" + UUID.randomUUID();
 
         lenient().when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))
@@ -363,5 +372,55 @@ class OrderCreationTransactionalDelegateImpTest {
         verify(orderPriceCalculationService).calculate(cap.capture());
         assertThat(cap.getValue().getShippingProvider()).isEqualTo(ShippingProvider.FEDEX);
         assertThat(cap.getValue().getShippingType()).isEqualTo(ShippingType.EXPRESS);
+    }
+
+    @Test
+    @DisplayName("loyalty reward: priced with its terms, keyed LOYALTY_<tier>, points spent after the save and before the stock")
+    void loyaltyReward_pricedWithItsTerms_pointsSpentAfterSave() {
+        final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("50.00")).build();
+        final UserEntity user = userWithCart(product, 2);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        final DiscountContext terms = DiscountContext.builder().discountKey("LOYALTY_GOLD")
+                .calculationType(DiscountCalculationType.FIXED_AMOUNT).fixedAmount(new BigDecimal("25.00")).build();
+        final LoyaltyReward reward = new LoyaltyReward("GOLD", 2_500, terms);
+        when(loyaltyService.resolveReward(user, "GOLD", NO_DISCOUNT_KEY)).thenReturn(reward);
+        final PriceCalculationResultDto price = PriceCalculationResultDto.builder()
+                .baseAmount(new BigDecimal("100.00")).discountAmount(new BigDecimal("25.00")).shippingCost(new BigDecimal("15.00"))
+                .finalAmount(new BigDecimal("90.00")).currencyCode(CurrencyCode.EUR).discountKey("LOYALTY_GOLD").appliedDiscount(terms).build();
+        final ArgumentCaptor<PriceCalculationRequestDto> priced = ArgumentCaptor.forClass(PriceCalculationRequestDto.class);
+        when(orderPriceCalculationService.calculate(priced.capture(), eq(terms))).thenReturn(price);
+
+        final OrderEntity result = delegate.createAndReserveStock(
+                OrderDtoFixtures.aValidPlaceOrderRequestBuilder().loyaltyTierKey("GOLD").build(), keycloakId);
+
+        assertThat(priced.getValue().getDiscountKey()).isEqualTo("LOYALTY_GOLD");
+        assertThat(result.getDiscountKey()).isEqualTo("LOYALTY_GOLD");
+        assertThat(result.getLoyaltyTierKey()).isEqualTo("GOLD");
+        assertThat(result.getLoyaltyPointsSpent()).isEqualTo(2_500);
+        assertThat(result.getDiscountTerms().getFixedAmount()).isEqualByComparingTo("25.00");
+        assertThat(result.getDiscountAmount()).isEqualByComparingTo("25.00");
+        verify(orderPriceCalculationService, never()).calculate(any(PriceCalculationRequestDto.class));
+        final InOrder ord = inOrder(loyaltyService, orderRepository, stockService);
+        ord.verify(loyaltyService).checkRewardApplicable(reward, price);
+        ord.verify(orderRepository).save(any(OrderEntity.class));
+        ord.verify(loyaltyService).redeem(result);
+        ord.verify(stockService).reserveStock(any(UUID.class), any());
+    }
+
+    @Test
+    @DisplayName("reward refused (e.g. not enough points): nothing priced, saved or reserved")
+    void loyaltyRewardRefused_nothingSaved() {
+        final UserEntity user = userWithCart(ProductEntityBuilder.aValidProduct(), 1);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(loyaltyService.resolveReward(user, "GOLD", NO_DISCOUNT_KEY))
+                .thenThrow(new InsufficientLoyaltyPointsException("Reward GOLD costs 2500 point(s), 10 available"));
+
+        assertThatThrownBy(() -> delegate.createAndReserveStock(
+                OrderDtoFixtures.aValidPlaceOrderRequestBuilder().loyaltyTierKey("GOLD").build(), keycloakId))
+                .isInstanceOf(InsufficientLoyaltyPointsException.class);
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(stockService);
+        assertThat(user.getCartEntity().getCartItems()).hasSize(1);
     }
 }

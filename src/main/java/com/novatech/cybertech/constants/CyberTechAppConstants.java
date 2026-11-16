@@ -60,6 +60,8 @@ public class CyberTechAppConstants {
     public static final String RECOMMENDATION_DIGEST_JOB = "RECOMMENDATION_DIGEST_JOB";
     public static final String STOCK_ALERT_JOB = "STOCK_ALERT_JOB";
     public static final String LOYALTY_POINTS_EXPIRATION_JOB = "LOYALTY_POINTS_EXPIRATION_JOB";
+    /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
+    public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";
 
 

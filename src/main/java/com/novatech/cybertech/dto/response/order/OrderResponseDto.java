@@ -78,5 +78,11 @@ public class OrderResponseDto {
     @Schema(description = "When the order was delivered (status DELIVERED); null before.", example = "2026-10-15T14:30:00", nullable = true)
     private LocalDateTime deliveredAt;
 
+    @Schema(description = "Loyalty tier whose reward paid the order (discountKey is then LOYALTY_<tierKey>); null without reward.", example = "GOLD", nullable = true)
+    private String loyaltyTierKey;
+
+    @Schema(description = "Points the reward cost; given back when the order is canceled or refunded. Null without reward.", example = "2500", nullable = true)
+    private Integer loyaltyPointsSpent;
+
     private List<OrderItemResponseDto> orderItems;
 }

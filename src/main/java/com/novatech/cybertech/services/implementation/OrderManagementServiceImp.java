@@ -1,6 +1,8 @@
 package com.novatech.cybertech.services.implementation;
 
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.BankCardValidationDto;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.data.OrderEventDto;
@@ -92,6 +94,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
     private final DiscountCampaignService discountCampaignService;
     private final OrderCancellationTransactionalDelegate orderCancellationTransactionalDelegate;
     private final OrderCreationTransactionalDelegate orderCreationTransactionalDelegate;
+    private final LoyaltyService loyaltyService;
 
 
     @Transactional(readOnly = true)
@@ -234,6 +237,8 @@ public class OrderManagementServiceImp implements OrderManagementService {
         // of this transaction. If the delete were to throw after releaseStock ran, the DB portion
         // of the release would roll back but the Redis TTL sentinel would stay deleted for a
         // reservation the rollback just restored to ACTIVE/COMMITTED.
+        // Reward points back and loyalty movements unlinked first: they reference the order row.
+        loyaltyService.releaseOrder(orderEntity);
         orderRepository.deleteByUuid(uuid);
         stockService.releaseStock(uuid);
     }
@@ -558,15 +563,18 @@ public class OrderManagementServiceImp implements OrderManagementService {
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException(USER_NOT_FOUND_MESSAGE));
         final List<CartItemEntity> cartItems = OrderPricingUtils.requireCartItems(user.getCartEntity(), EMPTY_CART_QUOTE_MESSAGE);
 
-        final PriceCalculationResultDto price = orderPriceCalculationService.calculate(
-                OrderPricingUtils.cartPriceRequest(cartItems, req.getDiscountKey(), req.getShippingProvider(), req.getShippingType()));
+        final LoyaltyReward reward = loyaltyService.resolveReward(user, req.getLoyaltyTierKey(), req.getDiscountKey());
+        final PriceCalculationResultDto price = OrderPricingUtils.priceCart(orderPriceCalculationService,
+                OrderPricingUtils.cartPriceRequest(cartItems, OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()),
+                        req.getShippingProvider(), req.getShippingType()), reward);
+        loyaltyService.checkRewardApplicable(reward, price);
         discountCampaignService.checkUsageLimit(user, price);
 
         final DiscountContext terms = price.getAppliedDiscount();
         final boolean discountApplied = terms.calculationType() != DiscountCalculationType.NONE
                 && (terms.minOrderAmount() == null || price.getBaseAmount().compareTo(terms.minOrderAmount()) >= 0);
         log.info("Quote for {} cart line(s): subtotal {} - discount {} [{}, applied={}] + shipping {} = {} ({} {})", cartItems.size(),
-                price.getBaseAmount(), price.getDiscountAmount(), req.getDiscountKey(), discountApplied, price.getShippingCost(),
+                price.getBaseAmount(), price.getDiscountAmount(), price.getDiscountKey(), discountApplied, price.getShippingCost(),
                 price.getFinalAmount(), req.getShippingProvider(), req.getShippingType());
 
         return OrderQuoteResponseDto.builder()
@@ -579,6 +587,8 @@ public class OrderManagementServiceImp implements OrderManagementService {
                 .shippingCost(price.getShippingCost())
                 .totalAmount(price.getFinalAmount())
                 .currency(price.getCurrencyCode().getCode())
+                .loyaltyTierKey(reward != null ? reward.tierKey() : null)
+                .loyaltyPointsCost(reward != null ? reward.requiredPoints() : null)
                 .build();
     }
 

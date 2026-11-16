@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.core;
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltySummaryResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTierResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTransactionResponseDto;
@@ -43,4 +46,47 @@ public interface LoyaltyService {
 
     /** Active rewards, by required points. */
     List<LoyaltyTierResponseDto> getTiers();
+
+    /**
+     * The reward of tier {@code loyaltyTierKey} for {@code user}, to price an order or a quote.
+     *
+     * @return {@code null} when {@code loyaltyTierKey} is null or blank (no reward asked).
+     * @throws com.novatech.cybertech.exceptions.LoyaltyRewardNotCombinableException when
+     *         {@code discountKey} is a campaign (anything but NO_DISCOUNT).
+     * @throws com.novatech.cybertech.exceptions.LoyaltyTierNotFoundException when no active tier has this key.
+     * @throws com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException when the available points are below the tier's cost.
+     */
+    LoyaltyReward resolveReward(UserEntity user, String loyaltyTierKey, String discountKey);
+
+    /**
+     * Rejects a reward whose minimum products subtotal the priced cart does not reach (a reward
+     * is never spent for nothing). Does nothing when {@code reward} is null.
+     *
+     * @throws com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException below the minimum.
+     */
+    void checkRewardApplicable(LoyaltyReward reward, PriceCalculationResultDto price);
+
+    /**
+     * Spends the points of the reward of a just-saved order ({@code loyaltyTierKey} and
+     * {@code loyaltyPointsSpent}), the lots that expire first first, and records a REDEEM
+     * movement — in the caller's transaction, so it rolls back with the order.
+     *
+     * @return the points spent, 0 for an order without reward.
+     * @throws com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException when the balance no longer covers the cost.
+     */
+    int redeem(OrderEntity order);
+
+    /**
+     * Gives back the points an order spent on its reward (order canceled, refunded or deleted),
+     * once: a REDEEM_CANCELED movement that is a new lot, valid for the points validity from now.
+     *
+     * @return the points given back, 0 when the order spent none or already got them back.
+     */
+    int restoreRedeemedPoints(OrderEntity order);
+
+    /**
+     * Before an order is deleted: gives its reward points back, then unlinks its movements
+     * (they stay in the history, without order).
+     */
+    void releaseOrder(OrderEntity order);
 }

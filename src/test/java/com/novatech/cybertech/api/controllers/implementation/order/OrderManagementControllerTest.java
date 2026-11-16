@@ -1,5 +1,9 @@
 package com.novatech.cybertech.api.controllers.implementation.order;
 
+import com.novatech.cybertech.exceptions.LoyaltyRewardNotCombinableException;
+import com.novatech.cybertech.exceptions.LoyaltyTierNotFoundException;
+import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
+import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
 import com.novatech.cybertech.api.controllers.TestSecurityConfig;
 import com.novatech.cybertech.api.controllers.implementation.OrderManagementController;
 import com.novatech.cybertech.api.error.enumpackage.ErrorCode;
@@ -289,6 +293,70 @@ class OrderManagementControllerTest {
                         .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"WELCOME\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("DISCOUNT_USAGE_LIMIT_REACHED"));
+    }
+
+    @Test
+    void shouldFailQuotingWhenLoyaltyRewardNotCombinable() throws Exception {
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class)))
+                .thenThrow(new LoyaltyRewardNotCombinableException("A loyalty reward cannot be combined with the discount campaign WELCOME"));
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"loyaltyTierKey\":\"GOLD\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_REWARD_NOT_COMBINABLE"))
+                .andExpect(jsonPath("$.message").value("A loyalty reward cannot be combined with the discount campaign WELCOME"));
+    }
+
+    @Test
+    void shouldFailQuotingWhenLoyaltyTierUnknown() throws Exception {
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class)))
+                .thenThrow(new LoyaltyTierNotFoundException("No active loyalty tier GOLD"));
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"loyaltyTierKey\":\"GOLD\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_TIER_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("No active loyalty tier GOLD"));
+    }
+
+    @Test
+    void shouldFailQuotingWhenNotEnoughLoyaltyPoints() throws Exception {
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class)))
+                .thenThrow(new InsufficientLoyaltyPointsException("Reward GOLD costs 2500 point(s), 10 available"));
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"loyaltyTierKey\":\"GOLD\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("INSUFFICIENT_LOYALTY_POINTS"))
+                .andExpect(jsonPath("$.message").value("Reward GOLD costs 2500 point(s), 10 available"));
+    }
+
+    @Test
+    void shouldFailQuotingWhenLoyaltyRewardMinimumNotReached() throws Exception {
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class)))
+                .thenThrow(new LoyaltyRewardMinimumNotReachedException("Reward GOLD needs a products subtotal of at least 100.00, the cart is 80.00"));
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"loyaltyTierKey\":\"GOLD\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("LOYALTY_REWARD_MIN_ORDER_NOT_REACHED"))
+                .andExpect(jsonPath("$.message").value("Reward GOLD needs a products subtotal of at least 100.00, the cart is 80.00"));
     }
 
     @Test

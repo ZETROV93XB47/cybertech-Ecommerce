@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.UserEntity;
@@ -70,6 +71,9 @@ class OrderCancellationTransactionalDelegateTest {
     @Mock OrderRepository orderRepository;
     @Mock PaymentService paymentService;
     @Mock StockService stockService;
+
+    @Mock
+    private LoyaltyService loyaltyService;
 
     @InjectMocks OrderCancellationTransactionalDelegateImp delegate;
 
@@ -264,6 +268,8 @@ class OrderCancellationTransactionalDelegateTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
         verify(paymentService).refund(eq(order), eq(PaymentType.VISA), eq(successPayment.getAmount()), anyString());
+        // The points a loyalty reward cost come back with the cancellation (no-op without reward).
+        verify(loyaltyService).restoreRedeemedPoints(order);
     }
 
     @Test

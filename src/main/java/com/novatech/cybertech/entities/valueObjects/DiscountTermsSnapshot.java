@@ -57,6 +57,10 @@ public class DiscountTermsSnapshot implements Serializable {
     @Column(name = "discountMaxAmount", precision = 19, scale = 2)
     private BigDecimal maxDiscountAmount;
 
+    /** Loyalty rewards only: the order ships for free, also after a modification. */
+    @Column(name = "discountFreeShipping")
+    private Boolean freeShipping;
+
     /**
      * Snapshot the pricing terms of a resolved campaign (validity window left out: the order
      * keeps the terms regardless of the campaign's dates).
@@ -74,6 +78,7 @@ public class DiscountTermsSnapshot implements Serializable {
                 .fixedAmount(context.fixedAmount())
                 .minOrderAmount(context.minOrderAmount())
                 .maxDiscountAmount(context.maxDiscountAmount())
+                .freeShipping(context.freeShipping())
                 .build();
     }
 
@@ -91,6 +96,7 @@ public class DiscountTermsSnapshot implements Serializable {
                 .fixedAmount(fixedAmount)
                 .minOrderAmount(minOrderAmount)
                 .maxDiscountAmount(maxDiscountAmount)
+                .freeShipping(freeShipping)
                 .build();
     }
 }

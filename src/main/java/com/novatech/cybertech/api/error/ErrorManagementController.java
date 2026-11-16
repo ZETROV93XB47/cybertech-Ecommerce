@@ -343,6 +343,30 @@ public class ErrorManagementController {
         return new ResponseEntity<>(errorResponseDto, DISCOUNT_USAGE_LIMIT_REACHED.getResponseStatus());
     }
 
+    @ExceptionHandler(LoyaltyRewardNotCombinableException.class)
+    public ResponseEntity<ErrorResponseDto> handleLoyaltyRewardNotCombinableException(LoyaltyRewardNotCombinableException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), LOYALTY_REWARD_NOT_COMBINABLE);
+        return new ResponseEntity<>(errorResponseDto, LOYALTY_REWARD_NOT_COMBINABLE.getResponseStatus());
+    }
+
+    @ExceptionHandler(LoyaltyTierNotFoundException.class)
+    public ResponseEntity<ErrorResponseDto> handleLoyaltyTierNotFoundException(LoyaltyTierNotFoundException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), LOYALTY_TIER_NOT_FOUND);
+        return new ResponseEntity<>(errorResponseDto, LOYALTY_TIER_NOT_FOUND.getResponseStatus());
+    }
+
+    @ExceptionHandler(InsufficientLoyaltyPointsException.class)
+    public ResponseEntity<ErrorResponseDto> handleInsufficientLoyaltyPointsException(InsufficientLoyaltyPointsException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INSUFFICIENT_LOYALTY_POINTS);
+        return new ResponseEntity<>(errorResponseDto, INSUFFICIENT_LOYALTY_POINTS.getResponseStatus());
+    }
+
+    @ExceptionHandler(LoyaltyRewardMinimumNotReachedException.class)
+    public ResponseEntity<ErrorResponseDto> handleLoyaltyRewardMinimumNotReachedException(LoyaltyRewardMinimumNotReachedException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), LOYALTY_REWARD_MIN_ORDER_NOT_REACHED);
+        return new ResponseEntity<>(errorResponseDto, LOYALTY_REWARD_MIN_ORDER_NOT_REACHED.getResponseStatus());
+    }
+
     @ExceptionHandler(DiscountCampaignNotFoundException.class)
     public ResponseEntity<ErrorResponseDto> handleDiscountCampaignNotFoundException(DiscountCampaignNotFoundException exception) {
         final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), DISCOUNT_CAMPAIGN_NOT_FOUND);

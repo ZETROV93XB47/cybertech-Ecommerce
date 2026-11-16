@@ -48,10 +48,11 @@ public interface OrderManagementControllerApiSpec {
             ),
             responses = {
                     @ApiResponse(responseCode = "201", description = "Order placed successfully", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = OrderResponseDto.class))),
-                    @ApiResponse(responseCode = "400", description = "Invalid request or validation error", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "400", description = "Invalid request or validation error" + LOYALTY_REWARD_NOT_COMBINABLE_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "404", description = LOYALTY_TIER_NOT_FOUND_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
                     @ApiResponse(responseCode = "401", description = "Unauthorized - JWT token missing or invalid", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
                     @ApiResponse(responseCode = "403", description = "Forbidden - user not allowed to perform this operation", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
-                    @ApiResponse(responseCode = "409", description = NOT_ENOUGH_STOCK_DESCRIPTION + DISCOUNT_USAGE_LIMIT_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class), examples = @ExampleObject(name = NOT_ENOUGH_STOCK_EXAMPLE_NAME, value = NOT_ENOUGH_STOCK_EXAMPLE))),
+                    @ApiResponse(responseCode = "409", description = NOT_ENOUGH_STOCK_DESCRIPTION + DISCOUNT_USAGE_LIMIT_DESCRIPTION + LOYALTY_REWARD_CONFLICT_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class), examples = @ExampleObject(name = NOT_ENOUGH_STOCK_EXAMPLE_NAME, value = NOT_ENOUGH_STOCK_EXAMPLE))),
                     @ApiResponse(responseCode = "500", description = "Internal server error while placing the order", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class)))
             }
     )
@@ -79,9 +80,10 @@ public interface OrderManagementControllerApiSpec {
             ),
             responses = {
                     @ApiResponse(responseCode = "200", description = "Quote computed", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = OrderQuoteResponseDto.class))),
-                    @ApiResponse(responseCode = "400", description = "Validation error, or unknown / inactive campaign (DISCOUNT_TYPE_NOT_ACTIVE)", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "400", description = "Validation error, or unknown / inactive campaign (DISCOUNT_TYPE_NOT_ACTIVE)" + LOYALTY_REWARD_NOT_COMBINABLE_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "404", description = LOYALTY_TIER_NOT_FOUND_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
                     @ApiResponse(responseCode = "401", description = "Unauthorized - JWT token missing or invalid", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
-                    @ApiResponse(responseCode = "409", description = "The cart is empty (CART_IS_EMPTY)" + DISCOUNT_USAGE_LIMIT_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "409", description = "The cart is empty (CART_IS_EMPTY)" + DISCOUNT_USAGE_LIMIT_DESCRIPTION + LOYALTY_REWARD_CONFLICT_DESCRIPTION, content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
                     @ApiResponse(responseCode = "429", description = "Too many requests (TOO_MANY_REQUESTS), see Retry-After", content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class)))
             }
     )

@@ -1,5 +1,13 @@
 package com.novatech.cybertech.integration.loyalty;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.entities.LoyaltyAccountEntity;
+import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.entities.enums.DiscountCalculationType;
+import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT_KEY;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.novatech.cybertech.TestcontainersConfiguration;
 import com.novatech.cybertech.entities.LoyaltyTransactionEntity;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -77,6 +85,7 @@ class LoyaltyFlowIT {
     @Autowired private LoyaltyAccountRepository loyaltyAccountRepository;
     @Autowired private LoyaltyTransactionRepository loyaltyTransactionRepository;
     @Autowired private TestDataCleaner testDataCleaner;
+    @Autowired private LoyaltyService loyaltyService;
 
     private UserEntity user;
 
@@ -190,6 +199,79 @@ class LoyaltyFlowIT {
                 .andExpect(jsonPath("$[4].requiredPoints").value(10000))
                 .andExpect(jsonPath("$[4].freeShipping").value(true))
                 .andExpect(jsonPath("$[4].label", startsWith("Diamant")));
+    }
+
+    @Test
+    @DisplayName("reward GOLD: oldest lot spent first, terms frozen on the order; cancel gives the points back once; the order can then be deleted")
+    void rewardSpentThenGivenBackOnCancel() throws Exception {
+        final LoyaltyAccountEntity account = loyaltyAccountRepository.save(LoyaltyAccountEntity.builder().user(user).balance(3_000).build());
+        final LocalDateTime soon = LocalDateTime.now().plusMonths(1);
+        final LoyaltyTransactionEntity older = seedLot(account, 1_000, soon);
+        final LoyaltyTransactionEntity newer = seedLot(account, 2_000, soon.plusMonths(6));
+
+        // Terms from the tier seeded at startup; DIAMOND is out of reach.
+        final LoyaltyReward reward = loyaltyService.resolveReward(user, "GOLD", NO_DISCOUNT_KEY);
+        assertThat(reward.requiredPoints()).isEqualTo(2_500);
+        assertThat(reward.terms().discountKey()).isEqualTo("LOYALTY_GOLD");
+        assertThat(reward.terms().calculationType()).isEqualTo(DiscountCalculationType.FIXED_AMOUNT);
+        assertThat(reward.terms().fixedAmount()).isEqualByComparingTo("25.00");
+        assertThat(reward.terms().minOrderAmount()).isEqualByComparingTo("100.00");
+        assertThatThrownBy(() -> loyaltyService.resolveReward(user, "DIAMOND", NO_DISCOUNT_KEY))
+                .isInstanceOf(InsufficientLoyaltyPointsException.class);
+
+        final OrderEntity order = orderRepository.save(OrderEntityBuilder.aValidOrderBuilder()
+                .userEntity(user)
+                .status(OrderStatus.AWAITING_PAYMENT)
+                .discountKey(reward.terms().discountKey())
+                .discountTerms(DiscountTermsSnapshot.from(reward.terms()))
+                .loyaltyTierKey(reward.tierKey())
+                .loyaltyPointsSpent(reward.requiredPoints())
+                .subtotalAmount(new BigDecimal("120.00"))
+                .discountAmount(new BigDecimal("25.00"))
+                .shippingCost(new BigDecimal("15.00"))
+                .build());
+
+        assertThat(loyaltyService.redeem(order)).isEqualTo(2_500);
+
+        assertThat(loyaltyTransactionRepository.findById(older.getId()).orElseThrow().getRemainingPoints()).isZero();
+        assertThat(loyaltyTransactionRepository.findById(newer.getId()).orElseThrow().getRemainingPoints()).isEqualTo(500);
+        final OrderEntity reloaded = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(reloaded.getLoyaltyTierKey()).isEqualTo("GOLD");
+        assertThat(reloaded.getLoyaltyPointsSpent()).isEqualTo(2_500);
+        assertThat(reloaded.getDiscountTerms().getFreeShipping()).isFalse();
+        mockMvc.perform(get(ME).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.availablePoints").value(500))
+                .andExpect(jsonPath("$.nextExpiringPoints").value(500));
+        mockMvc.perform(get(HISTORY).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.content[0].type").value("REDEEM"))
+                .andExpect(jsonPath("$.content[0].points").value(-2500))
+                .andExpect(jsonPath("$.content[0].tierKey").value("GOLD"))
+                .andExpect(jsonPath("$.content[0].orderUuid").value(order.getUuid().toString()));
+
+        // Canceled: points back once, as a new lot.
+        reloaded.setStatus(OrderStatus.CANCELED);
+        orderRepository.save(reloaded);
+        assertThat(loyaltyService.restoreRedeemedPoints(reloaded)).isEqualTo(2_500);
+        assertThat(loyaltyService.restoreRedeemedPoints(reloaded)).isZero();
+        mockMvc.perform(get(ME).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.availablePoints").value(3000));
+        mockMvc.perform(get(HISTORY).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.content[0].type").value("REDEEM_CANCELED"))
+                .andExpect(jsonPath("$.content[0].points").value(2500))
+                .andExpect(jsonPath("$.content[0].remainingPoints").value(2500));
+
+        // Deleting the order: its movements stay in the history, unlinked (no FK failure).
+        loyaltyService.releaseOrder(reloaded);
+        orderRepository.delete(orderRepository.findByUuid(order.getUuid()).orElseThrow());
+        assertThat(orderRepository.findByUuid(order.getUuid())).isEmpty();
+        assertThat(loyaltyTransactionRepository.findAll()).hasSize(4)
+                .allSatisfy(movement -> assertThat(movement.getOrder()).isNull());
+        assertThat(loyaltyAccountRepository.findByUser_Id(user.getId()).orElseThrow().getBalance()).isEqualTo(3_000);
+    }
+
+    private LoyaltyTransactionEntity seedLot(final LoyaltyAccountEntity account, final int points, final LocalDateTime expiresAt) {
+        return loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.EARN)
+                .points(points).remainingPoints(points).expiresAt(expiresAt).occurredAt(LocalDateTime.now().minusDays(1)).build());
     }
 
     private UUID seedOrder(final OrderStatus status, final String subtotal, final String discount, final LocalDateTime shippedAt) {

@@ -1,5 +1,6 @@
 package com.novatech.cybertech.batch.task;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.batch.base.BaseTasklet;
 import com.novatech.cybertech.entities.BaseEntity;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -39,6 +40,7 @@ public class CancelAllPendingOrdersByTimeTasklet extends BaseTasklet {
 
     private final OrderRepository orderRepository;
     private final StockService stockService;
+    private final LoyaltyService loyaltyService;
 
 
     @Override
@@ -71,6 +73,8 @@ public class CancelAllPendingOrdersByTimeTasklet extends BaseTasklet {
             // tasklet/transaction boundaries — without an explicit save the rows can stay
             // PAYMENT_FAILED in the DB and the tasklet would re-process the same orders forever.
             orderRepository.saveAll(successfullyCancelled);
+            // A canceled order gives back the points its reward cost (no-op for the others).
+            successfullyCancelled.forEach(loyaltyService::restoreRedeemedPoints);
 
             // Filtering (rather than letting a null userEntity throw mid-stream) matters here:
             // groupingBy runs AFTER saveAll(successfullyCancelled) above, outside any per-order

@@ -1,5 +1,17 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.DiscountContext;
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.entities.UserEntity;
+import com.novatech.cybertech.entities.enums.DiscountCalculationType;
+import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
+import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
+import com.novatech.cybertech.exceptions.LoyaltyRewardNotCombinableException;
+import com.novatech.cybertech.exceptions.LoyaltyTierNotFoundException;
+import java.util.ArrayList;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_REWARD_DISCOUNT_KEY_PREFIX;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT_KEY;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltySummaryResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTierResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTransactionResponseDto;
@@ -90,7 +102,7 @@ public class LoyaltyServiceImp implements LoyaltyService {
             return 0;
         }
         final LoyaltyTransactionEntity lot = found.get();
-        if (lot.getType() != LoyaltyTransactionType.EARN || lot.getRemainingPoints() == null || lot.getRemainingPoints() <= 0
+        if (lot.getRemainingPoints() == null || lot.getRemainingPoints() <= 0
                 || lot.getExpiresAt() == null || lot.getExpiresAt().isAfter(now)) {
             return 0;
         }
@@ -128,7 +140,7 @@ public class LoyaltyServiceImp implements LoyaltyService {
                 .toList();
 
         final Optional<LoyaltyTransactionEntity> nextLot = account.flatMap(a -> loyaltyTransactionRepository
-                .findFirstByAccountAndTypeAndRemainingPointsGreaterThanOrderByExpiresAtAsc(a, LoyaltyTransactionType.EARN, 0));
+                .findFirstByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAsc(a, 0));
 
         final List<LoyaltyTierResponseDto> tiers = getTiers();
         return LoyaltySummaryResponseDto.builder()
@@ -152,6 +164,151 @@ public class LoyaltyServiceImp implements LoyaltyService {
     @Transactional(readOnly = true)
     public List<LoyaltyTierResponseDto> getTiers() {
         return loyaltyTierRepository.findByActiveTrueOrderByRequiredPointsAsc().stream().map(LoyaltyServiceImp::toResponse).toList();
+    }
+
+    @Override
+    @Transactional
+    public LoyaltyReward resolveReward(final UserEntity user, final String loyaltyTierKey, final String discountKey) {
+        if (loyaltyTierKey == null || loyaltyTierKey.isBlank()) {
+            return null;
+        }
+        if (!NO_DISCOUNT_KEY.equals(discountKey)) {
+            throw new LoyaltyRewardNotCombinableException(
+                    "A loyalty reward cannot be combined with the discount campaign " + discountKey + ": use " + NO_DISCOUNT_KEY);
+        }
+        final LoyaltyTierEntity tier = loyaltyTierRepository.findByTierKey(loyaltyTierKey)
+                .filter(LoyaltyTierEntity::isActive)
+                .orElseThrow(() -> new LoyaltyTierNotFoundException("No active loyalty tier " + loyaltyTierKey));
+        final int available = loyaltyAccountRepository.findByUser_Id(user.getId()).map(LoyaltyAccountEntity::getBalance).orElse(0);
+        if (available < tier.getRequiredPoints()) {
+            throw new InsufficientLoyaltyPointsException(insufficientPointsMessage(tier.getTierKey(), tier.getRequiredPoints(), available));
+        }
+        return new LoyaltyReward(tier.getTierKey(), tier.getRequiredPoints(), toTerms(tier));
+    }
+
+    @Override
+    public void checkRewardApplicable(final LoyaltyReward reward, final PriceCalculationResultDto price) {
+        if (reward == null || reward.terms().minOrderAmount() == null) {
+            return;
+        }
+        if (price.getBaseAmount().compareTo(reward.terms().minOrderAmount()) < 0) {
+            throw new LoyaltyRewardMinimumNotReachedException("Reward " + reward.tierKey() + " needs a products subtotal of at least "
+                    + reward.terms().minOrderAmount() + ", the cart is " + price.getBaseAmount());
+        }
+    }
+
+    @Override
+    @Transactional
+    public int redeem(final OrderEntity order) {
+        final Integer cost = order.getLoyaltyPointsSpent();
+        if (order.getLoyaltyTierKey() == null || cost == null || cost <= 0) {
+            return 0;
+        }
+        final LoyaltyAccountEntity account = loyaltyAccountRepository.findByUser_Id(order.getUserEntity().getId()).orElse(null);
+        final int available = account != null ? account.getBalance() : 0;
+        if (account == null || available < cost) {
+            throw new InsufficientLoyaltyPointsException(insufficientPointsMessage(order.getLoyaltyTierKey(), cost, available));
+        }
+
+        // Oldest-expiring lots first; each lot gives what it holds until the cost is covered.
+        final List<LoyaltyTransactionEntity> lots =
+                loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0);
+        int left = cost;
+        final List<LoyaltyTransactionEntity> touched = new ArrayList<>();
+        for (final LoyaltyTransactionEntity lot : lots) {
+            if (left == 0) {
+                break;
+            }
+            final int taken = Math.min(left, lot.getRemainingPoints());
+            lot.setRemainingPoints(lot.getRemainingPoints() - taken);
+            touched.add(lot);
+            left -= taken;
+        }
+        if (left > 0) {
+            // Balance and lots disagree: refuse rather than spend points that do not exist.
+            throw new IllegalStateException("Loyalty account " + account.getId() + " has a balance of " + account.getBalance()
+                    + " but only " + (cost - left) + " point(s) in its lots");
+        }
+        loyaltyTransactionRepository.saveAll(touched);
+        account.setBalance(account.getBalance() - cost);
+        loyaltyAccountRepository.save(account);
+
+        loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder()
+                .account(account)
+                .type(LoyaltyTransactionType.REDEEM)
+                .points(-cost)
+                .occurredAt(LocalDateTime.now())
+                .order(order)
+                .tierKey(order.getLoyaltyTierKey())
+                .build());
+        log.info("Loyalty: {} point(s) spent on reward {} for order {} (balance {})", cost, order.getLoyaltyTierKey(), order.getUuid(), account.getBalance());
+        return cost;
+    }
+
+    @Override
+    @Transactional
+    public int restoreRedeemedPoints(final OrderEntity order) {
+        if (order.getId() == null) {
+            return 0;
+        }
+        final Optional<LoyaltyTransactionEntity> redeemed = loyaltyTransactionRepository.findByOrder_IdAndType(order.getId(), LoyaltyTransactionType.REDEEM);
+        if (redeemed.isEmpty() || loyaltyTransactionRepository.existsByOrder_IdAndType(order.getId(), LoyaltyTransactionType.REDEEM_CANCELED)) {
+            return 0;
+        }
+        final int points = -redeemed.get().getPoints();
+        final LoyaltyAccountEntity account = redeemed.get().getAccount();
+        account.setBalance(account.getBalance() + points);
+        loyaltyAccountRepository.save(account);
+
+        final LocalDateTime now = LocalDateTime.now();
+        loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder()
+                .account(account)
+                .type(LoyaltyTransactionType.REDEEM_CANCELED)
+                .points(points)
+                .remainingPoints(points)
+                .expiresAt(now.plus(pointsValidity))
+                .occurredAt(now)
+                .order(order)
+                .tierKey(redeemed.get().getTierKey())
+                .build());
+        log.info("Loyalty: {} point(s) of reward {} given back for order {} ({}, balance {})",
+                points, redeemed.get().getTierKey(), order.getUuid(), order.getStatus(), account.getBalance());
+        return points;
+    }
+
+    @Override
+    @Transactional
+    public void releaseOrder(final OrderEntity order) {
+        if (order.getId() == null) {
+            return;
+        }
+        restoreRedeemedPoints(order);
+        loyaltyTransactionRepository.detachOrder(order.getId());
+    }
+
+    private static String insufficientPointsMessage(final String tierKey, final int cost, final int available) {
+        return "Reward " + tierKey + " costs " + cost + " point(s), " + available + " available";
+    }
+
+    /** Discount terms of a tier, priced like a campaign with discountKey LOYALTY_<tierKey>. */
+    private static DiscountContext toTerms(final LoyaltyTierEntity tier) {
+        final DiscountCalculationType type;
+        if (tier.getPercentage() != null) {
+            type = DiscountCalculationType.PERCENTAGE;
+        } else if (tier.getFixedAmount() != null) {
+            type = DiscountCalculationType.FIXED_AMOUNT;
+        } else {
+            type = DiscountCalculationType.NONE;
+        }
+        return DiscountContext.builder()
+                .discountKey(LOYALTY_REWARD_DISCOUNT_KEY_PREFIX + tier.getTierKey())
+                .calculationType(type)
+                .percentage(tier.getPercentage())
+                .fixedAmount(tier.getFixedAmount())
+                .minOrderAmount(tier.getMinOrderAmount())
+                .maxDiscountAmount(tier.getMaxDiscountAmount())
+                .freeShipping(tier.isFreeShipping())
+                .build();
     }
 
     private static LoyaltyTierResponseDto toResponse(final LoyaltyTierEntity tier) {

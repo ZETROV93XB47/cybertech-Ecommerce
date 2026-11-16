@@ -18,9 +18,16 @@ public record DiscountContext(
         BigDecimal maxDiscountAmount,
         LocalDateTime startsAt,
         LocalDateTime endsAt,
-        Integer maxUsesPerUser
+        Integer maxUsesPerUser,
+        // Loyalty rewards only (campaigns leave it null): the order ships for free.
+        Boolean freeShipping
 ) implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
+
+    /** True when these terms make the shipping free (null counts as false). */
+    public boolean grantsFreeShipping() {
+        return Boolean.TRUE.equals(freeShipping);
+    }
 }

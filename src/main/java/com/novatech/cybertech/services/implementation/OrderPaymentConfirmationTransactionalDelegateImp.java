@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.constants.CyberTechAppConstants;
 import com.novatech.cybertech.dto.data.OrderEventDto;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -70,6 +71,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
     private final StockService stockService;
     private final OrderRepository orderRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final LoyaltyService loyaltyService;
 
     /**
      * Commits the reserved stock and marks the order as {@link OrderStatus#PAID} on a successful
@@ -188,6 +190,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
 
         order.setStatus(OrderStatus.REFUNDED);
         orderRepository.save(order);
+        loyaltyService.restoreRedeemedPoints(order);
 
         // Stock/Redis-touching call LAST — see the interface javadoc for why.
         stockService.releaseStock(order.getUuid());

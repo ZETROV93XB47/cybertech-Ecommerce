@@ -1,5 +1,14 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.DiscountContext;
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.entities.enums.DiscountCalculationType;
+import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
+import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
+import com.novatech.cybertech.exceptions.LoyaltyRewardNotCombinableException;
+import com.novatech.cybertech.exceptions.LoyaltyTierNotFoundException;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT_KEY;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltySummaryResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTierResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTransactionResponseDto;
@@ -239,7 +248,7 @@ class LoyaltyServiceImpTest {
                     .subtotalAmount(new BigDecimal("0.50")).discountAmount(BigDecimal.ZERO).build();
             when(loyaltyAccountRepository.findByUser_KeycloakId(KEYCLOAK_ID)).thenReturn(Optional.of(account));
             when(orderRepository.findByKeycloakIdAndStatusIn(eq(KEYCLOAK_ID), anyCollection())).thenReturn(List.of(tiny));
-            when(loyaltyTransactionRepository.findFirstByAccountAndTypeAndRemainingPointsGreaterThanOrderByExpiresAtAsc(account, LoyaltyTransactionType.EARN, 0))
+            when(loyaltyTransactionRepository.findFirstByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAsc(account, 0))
                     .thenReturn(Optional.of(LoyaltyTransactionEntity.builder().remainingPoints(300).expiresAt(expiry).build()));
             when(loyaltyTierRepository.findByActiveTrueOrderByRequiredPointsAsc())
                     .thenReturn(List.of(tier("BRONZE", 500), tier("SILVER", 1_000), tier("GOLD", 2_500)));
@@ -285,5 +294,291 @@ class LoyaltyServiceImpTest {
         assertThat(service.getTiers()).singleElement().isEqualTo(LoyaltyTierResponseDto.builder().tierKey("GOLD").label("Or")
                 .requiredPoints(2_500).fixedAmount(new BigDecimal("25.00")).minOrderAmount(new BigDecimal("100.00"))
                 .maxDiscountAmount(new BigDecimal("30.00")).freeShipping(true).build());
+    }
+
+    @Test
+    @DisplayName("expireLot: points given back on a canceled reward (REDEEM_CANCELED lot) expire too")
+    void expiresAGivenBackLot() {
+        final LocalDateTime now = LocalDateTime.of(2027, 6, 1, 3, 30);
+        final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(500).build();
+        final LoyaltyTransactionEntity lot = LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.REDEEM_CANCELED)
+                .points(500).remainingPoints(500).expiresAt(now.minusDays(1)).build();
+        when(loyaltyTransactionRepository.findById(9L)).thenReturn(Optional.of(lot));
+
+        assertThat(service.expireLot(9L, now)).isEqualTo(500);
+        assertThat(account.getBalance()).isZero();
+    }
+
+    private static LoyaltyTierEntity rewardTier(final String key, final int points) {
+        return LoyaltyTierEntity.builder().tierKey(key).label(key).requiredPoints(points).active(true).build();
+    }
+
+    private LoyaltyTransactionEntity lot(final LoyaltyAccountEntity account, final int remaining, final LocalDateTime expiresAt) {
+        return LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.EARN)
+                .points(remaining).remainingPoints(remaining).expiresAt(expiresAt).build();
+    }
+
+    private OrderEntity rewardOrder(final String tierKey, final Integer cost) {
+        return OrderEntityBuilder.aValidOrderBuilder().id(21L).userEntity(user).status(OrderStatus.AWAITING_PAYMENT)
+                .loyaltyTierKey(tierKey).loyaltyPointsSpent(cost).build();
+    }
+
+    @Nested
+    class ResolveReward {
+
+        @Test
+        @DisplayName("no tier key: no reward, nothing read")
+        void noTierKey() {
+            assertThat(service.resolveReward(user, null, NO_DISCOUNT_KEY)).isNull();
+            assertThat(service.resolveReward(user, "  ", NO_DISCOUNT_KEY)).isNull();
+            verifyNoInteractions(loyaltyTierRepository, loyaltyAccountRepository);
+        }
+
+        @Test
+        @DisplayName("with a discount campaign: refused (400), rewards and campaigns are never combined")
+        void withACampaign() {
+            assertThatThrownBy(() -> service.resolveReward(user, "GOLD", "BLACK_FRIDAY"))
+                    .isInstanceOf(LoyaltyRewardNotCombinableException.class)
+                    .hasMessageContaining("BLACK_FRIDAY");
+            verifyNoInteractions(loyaltyTierRepository);
+        }
+
+        @Test
+        @DisplayName("unknown or inactive tier: 404")
+        void unknownOrInactive() {
+            when(loyaltyTierRepository.findByTierKey("NOPE")).thenReturn(Optional.empty());
+            final LoyaltyTierEntity off = rewardTier("OFF", 500);
+            off.setActive(false);
+            when(loyaltyTierRepository.findByTierKey("OFF")).thenReturn(Optional.of(off));
+
+            assertThatThrownBy(() -> service.resolveReward(user, "NOPE", NO_DISCOUNT_KEY)).isInstanceOf(LoyaltyTierNotFoundException.class);
+            assertThatThrownBy(() -> service.resolveReward(user, "OFF", NO_DISCOUNT_KEY)).isInstanceOf(LoyaltyTierNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("not enough points (or no account): 409 with the cost and the available points")
+        void notEnoughPoints() {
+            when(loyaltyTierRepository.findByTierKey("GOLD")).thenReturn(Optional.of(rewardTier("GOLD", 2_500)));
+            when(loyaltyAccountRepository.findByUser_Id(7L))
+                    .thenReturn(Optional.of(LoyaltyAccountEntity.builder().balance(2_499).build()))
+                    .thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.resolveReward(user, "GOLD", NO_DISCOUNT_KEY))
+                    .isInstanceOf(InsufficientLoyaltyPointsException.class)
+                    .hasMessage("Reward GOLD costs 2500 point(s), 2499 available");
+            assertThatThrownBy(() -> service.resolveReward(user, "GOLD", NO_DISCOUNT_KEY))
+                    .isInstanceOf(InsufficientLoyaltyPointsException.class)
+                    .hasMessageContaining("0 available");
+        }
+
+        @Test
+        @DisplayName("percentage tier with free shipping: PERCENTAGE terms keyed LOYALTY_<tier>, free shipping")
+        void percentageWithFreeShipping() {
+            final LoyaltyTierEntity platinum = rewardTier("PLATINUM", 5_000);
+            platinum.setPercentage(new BigDecimal("8.00"));
+            platinum.setFreeShipping(true);
+            when(loyaltyTierRepository.findByTierKey("PLATINUM")).thenReturn(Optional.of(platinum));
+            when(loyaltyAccountRepository.findByUser_Id(7L)).thenReturn(Optional.of(LoyaltyAccountEntity.builder().balance(5_000).build()));
+
+            final LoyaltyReward reward = service.resolveReward(user, "PLATINUM", NO_DISCOUNT_KEY);
+
+            assertThat(reward.tierKey()).isEqualTo("PLATINUM");
+            assertThat(reward.requiredPoints()).isEqualTo(5_000);
+            final DiscountContext terms = reward.terms();
+            assertThat(terms.discountKey()).isEqualTo("LOYALTY_PLATINUM");
+            assertThat(terms.calculationType()).isEqualTo(DiscountCalculationType.PERCENTAGE);
+            assertThat(terms.percentage()).isEqualByComparingTo("8.00");
+            assertThat(terms.grantsFreeShipping()).isTrue();
+            assertThat(terms.maxUsesPerUser()).isNull();
+        }
+
+        @Test
+        @DisplayName("voucher tier: FIXED_AMOUNT terms with its minimum, no free shipping")
+        void voucher() {
+            final LoyaltyTierEntity gold = rewardTier("GOLD", 2_500);
+            gold.setFixedAmount(new BigDecimal("25.00"));
+            gold.setMinOrderAmount(new BigDecimal("100.00"));
+            when(loyaltyTierRepository.findByTierKey("GOLD")).thenReturn(Optional.of(gold));
+            when(loyaltyAccountRepository.findByUser_Id(7L)).thenReturn(Optional.of(LoyaltyAccountEntity.builder().balance(3_000).build()));
+
+            final DiscountContext terms = service.resolveReward(user, "GOLD", NO_DISCOUNT_KEY).terms();
+
+            assertThat(terms.calculationType()).isEqualTo(DiscountCalculationType.FIXED_AMOUNT);
+            assertThat(terms.fixedAmount()).isEqualByComparingTo("25.00");
+            assertThat(terms.minOrderAmount()).isEqualByComparingTo("100.00");
+            assertThat(terms.grantsFreeShipping()).isFalse();
+        }
+
+        @Test
+        @DisplayName("tier with neither percentage nor amount: NONE terms (free shipping only)")
+        void freeShippingOnly() {
+            final LoyaltyTierEntity ship = rewardTier("SHIP", 500);
+            ship.setFreeShipping(true);
+            when(loyaltyTierRepository.findByTierKey("SHIP")).thenReturn(Optional.of(ship));
+            when(loyaltyAccountRepository.findByUser_Id(7L)).thenReturn(Optional.of(LoyaltyAccountEntity.builder().balance(500).build()));
+
+            final DiscountContext terms = service.resolveReward(user, "SHIP", NO_DISCOUNT_KEY).terms();
+
+            assertThat(terms.calculationType()).isEqualTo(DiscountCalculationType.NONE);
+            assertThat(terms.grantsFreeShipping()).isTrue();
+        }
+    }
+
+    @Nested
+    class CheckRewardApplicable {
+
+        private LoyaltyReward goldReward() {
+            return new LoyaltyReward("GOLD", 2_500, DiscountContext.builder().discountKey("LOYALTY_GOLD")
+                    .calculationType(DiscountCalculationType.FIXED_AMOUNT).fixedAmount(new BigDecimal("25.00"))
+                    .minOrderAmount(new BigDecimal("100.00")).build());
+        }
+
+        @Test
+        void noRewardOrNoMinimum() {
+            final PriceCalculationResultDto price = PriceCalculationResultDto.builder().baseAmount(new BigDecimal("10.00")).build();
+            service.checkRewardApplicable(null, price);
+            service.checkRewardApplicable(new LoyaltyReward("BRONZE", 500, DiscountContext.builder().build()), price);
+        }
+
+        @Test
+        @DisplayName("subtotal below the reward's minimum: 409, the points are not spent for nothing")
+        void belowMinimum() {
+            final PriceCalculationResultDto price = PriceCalculationResultDto.builder().baseAmount(new BigDecimal("99.99")).build();
+            assertThatThrownBy(() -> service.checkRewardApplicable(goldReward(), price))
+                    .isInstanceOf(LoyaltyRewardMinimumNotReachedException.class)
+                    .hasMessage("Reward GOLD needs a products subtotal of at least 100.00, the cart is 99.99");
+        }
+
+        @Test
+        void atTheMinimum() {
+            service.checkRewardApplicable(goldReward(), PriceCalculationResultDto.builder().baseAmount(new BigDecimal("100.00")).build());
+        }
+    }
+
+    @Nested
+    class Redeem {
+
+        @Test
+        @DisplayName("order without reward: nothing spent")
+        void noReward() {
+            assertThat(service.redeem(rewardOrder(null, null))).isZero();
+            assertThat(service.redeem(rewardOrder("GOLD", 0))).isZero();
+            verifyNoInteractions(loyaltyAccountRepository, loyaltyTransactionRepository);
+        }
+
+        @Test
+        @DisplayName("spends the lots that expire first, lowers the balance and records a REDEEM movement")
+        void spendsOldestLotsFirst() {
+            final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(1_200).build();
+            final LocalDateTime base = LocalDateTime.of(2027, 1, 1, 0, 0);
+            final LoyaltyTransactionEntity first = lot(account, 300, base);
+            final LoyaltyTransactionEntity second = lot(account, 400, base.plusMonths(1));
+            final LoyaltyTransactionEntity third = lot(account, 500, base.plusMonths(2));
+            when(loyaltyAccountRepository.findByUser_Id(7L)).thenReturn(Optional.of(account));
+            when(loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0))
+                    .thenReturn(List.of(first, second, third));
+            final OrderEntity order = rewardOrder("BRONZE", 500);
+
+            assertThat(service.redeem(order)).isEqualTo(500);
+
+            assertThat(first.getRemainingPoints()).isZero();
+            assertThat(second.getRemainingPoints()).isEqualTo(200);
+            assertThat(third.getRemainingPoints()).isEqualTo(500);
+            assertThat(account.getBalance()).isEqualTo(700);
+            verify(loyaltyTransactionRepository).saveAll(List.of(first, second));
+            final ArgumentCaptor<LoyaltyTransactionEntity> movement = ArgumentCaptor.forClass(LoyaltyTransactionEntity.class);
+            verify(loyaltyTransactionRepository).save(movement.capture());
+            assertThat(movement.getValue().getType()).isEqualTo(LoyaltyTransactionType.REDEEM);
+            assertThat(movement.getValue().getPoints()).isEqualTo(-500);
+            assertThat(movement.getValue().getRemainingPoints()).isNull();
+            assertThat(movement.getValue().getOrder()).isSameAs(order);
+            assertThat(movement.getValue().getTierKey()).isEqualTo("BRONZE");
+        }
+
+        @Test
+        @DisplayName("balance spent in the meantime (or no account): 409, nothing written")
+        void balanceNoLongerEnough() {
+            when(loyaltyAccountRepository.findByUser_Id(7L))
+                    .thenReturn(Optional.of(LoyaltyAccountEntity.builder().balance(400).build()))
+                    .thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.redeem(rewardOrder("BRONZE", 500)))
+                    .isInstanceOf(InsufficientLoyaltyPointsException.class).hasMessageContaining("400 available");
+            assertThatThrownBy(() -> service.redeem(rewardOrder("BRONZE", 500)))
+                    .isInstanceOf(InsufficientLoyaltyPointsException.class).hasMessageContaining("0 available");
+            verify(loyaltyTransactionRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("lots holding fewer points than the balance: refused, nothing written")
+        void lotsAndBalanceDisagree() {
+            final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(600).build();
+            when(loyaltyAccountRepository.findByUser_Id(7L)).thenReturn(Optional.of(account));
+            when(loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0))
+                    .thenReturn(List.of(lot(account, 100, LocalDateTime.of(2027, 1, 1, 0, 0))));
+
+            assertThatThrownBy(() -> service.redeem(rewardOrder("BRONZE", 500))).isInstanceOf(IllegalStateException.class);
+            verify(loyaltyTransactionRepository, never()).saveAll(any());
+            assertThat(account.getBalance()).isEqualTo(600);
+        }
+    }
+
+    @Nested
+    class RestoreRedeemedPoints {
+
+        @Test
+        @DisplayName("gives the points back once, as a new lot valid for the validity period")
+        void givesBack() {
+            final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(100).build();
+            final OrderEntity order = rewardOrder("GOLD", 2_500);
+            order.setStatus(OrderStatus.CANCELED);
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM)).thenReturn(Optional.of(
+                    LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.REDEEM).points(-2_500).tierKey("GOLD").build()));
+            when(loyaltyTransactionRepository.existsByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM_CANCELED)).thenReturn(false);
+            final LocalDateTime before = LocalDateTime.now();
+
+            assertThat(service.restoreRedeemedPoints(order)).isEqualTo(2_500);
+
+            assertThat(account.getBalance()).isEqualTo(2_600);
+            final ArgumentCaptor<LoyaltyTransactionEntity> movement = ArgumentCaptor.forClass(LoyaltyTransactionEntity.class);
+            verify(loyaltyTransactionRepository).save(movement.capture());
+            assertThat(movement.getValue().getType()).isEqualTo(LoyaltyTransactionType.REDEEM_CANCELED);
+            assertThat(movement.getValue().getPoints()).isEqualTo(2_500);
+            assertThat(movement.getValue().getRemainingPoints()).isEqualTo(2_500);
+            assertThat(movement.getValue().getExpiresAt()).isAfterOrEqualTo(before.plusDays(365));
+            assertThat(movement.getValue().getTierKey()).isEqualTo("GOLD");
+            assertThat(movement.getValue().getOrder()).isSameAs(order);
+        }
+
+        @Test
+        @DisplayName("already given back, nothing spent, or unsaved order: no-op")
+        void noOp() {
+            final OrderEntity order = rewardOrder("GOLD", 2_500);
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM))
+                    .thenReturn(Optional.of(LoyaltyTransactionEntity.builder().points(-2_500).build()))
+                    .thenReturn(Optional.empty());
+            when(loyaltyTransactionRepository.existsByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM_CANCELED)).thenReturn(true);
+
+            assertThat(service.restoreRedeemedPoints(order)).isZero();
+            assertThat(service.restoreRedeemedPoints(order)).isZero();
+            ReflectionTestUtils.setField(order, "id", null);
+            assertThat(service.restoreRedeemedPoints(order)).isZero();
+            verify(loyaltyTransactionRepository, never()).save(any());
+            verifyNoInteractions(loyaltyAccountRepository);
+        }
+
+        @Test
+        @DisplayName("releaseOrder: gives the points back, then unlinks the order's movements")
+        void releaseOrder() {
+            final OrderEntity order = rewardOrder(null, null);
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM)).thenReturn(Optional.empty());
+
+            service.releaseOrder(order);
+
+            verify(loyaltyTransactionRepository).detachOrder(21L);
+            ReflectionTestUtils.setField(order, "id", null);
+            service.releaseOrder(order);
+            verify(loyaltyTransactionRepository, times(1)).detachOrder(any());
+        }
     }
 }

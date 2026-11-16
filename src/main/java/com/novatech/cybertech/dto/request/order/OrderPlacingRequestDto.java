@@ -1,5 +1,6 @@
 package com.novatech.cybertech.dto.request.order;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.novatech.cybertech.entities.enums.PaymentType;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
@@ -46,5 +47,8 @@ public class OrderPlacingRequestDto {
     @Builder.Default
     @NotBlank
     private String discountKey = NO_DISCOUNT_KEY;
+
+    @Schema(description = "Loyalty tier whose reward to use (GET /loyalty/tiers); its points are spent when the order is placed. Never combined with a campaign: discountKey must then be NO_DISCOUNT.", example = "GOLD", nullable = true)
+    private String loyaltyTierKey;
 
 }

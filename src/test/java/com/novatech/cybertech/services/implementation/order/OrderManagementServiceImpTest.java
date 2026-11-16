@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.OrderEventDto;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
@@ -135,6 +136,9 @@ class OrderManagementServiceImpTest {
     @Mock OrderPriceCalculationService orderPriceCalculationService;
     @Mock OrderCancellationTransactionalDelegate orderCancellationTransactionalDelegate;
     @Mock OrderCreationTransactionalDelegate orderCreationTransactionalDelegate;
+
+    @Mock
+    private LoyaltyService loyaltyService;
 
     @InjectMocks OrderManagementServiceImp service;
 
@@ -1332,7 +1336,10 @@ class OrderManagementServiceImpTest {
 
             service.deleteByUUID(o.getUuid(), jwt);
 
-            verify(orderRepository).deleteByUuid(o.getUuid());
+            // Loyalty movements reference the row: released (points back, unlinked) before the delete.
+            final InOrder ord = inOrder(loyaltyService, orderRepository);
+            ord.verify(loyaltyService).releaseOrder(o);
+            ord.verify(orderRepository).deleteByUuid(o.getUuid());
         }
 
         @Test

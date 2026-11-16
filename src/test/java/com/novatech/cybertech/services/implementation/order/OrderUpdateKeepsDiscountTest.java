@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
 import com.novatech.cybertech.dto.request.orderItem.OrderItemCreateRequestDto;
@@ -112,6 +113,9 @@ class OrderUpdateKeepsDiscountTest {
     private Jwt jwt;
     private ProductEntity product;
 
+    @Mock
+    private LoyaltyService loyaltyService;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -125,7 +129,7 @@ class OrderUpdateKeepsDiscountTest {
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);

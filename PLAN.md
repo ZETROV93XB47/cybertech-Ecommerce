@@ -6,7 +6,12 @@
   - [x] Crédit à la livraison dans la même transaction que `DELIVERED` (une seule fois par commande, contrainte unique) ; points en attente calculés depuis les commandes payées non livrées (une annulation les fait disparaître sans écriture).
   - [x] Expiration des lots (12 mois, job quotidien) ; endpoints `GET /loyalty/me`, `GET /loyalty/me/history`, `GET /loyalty/tiers` (public).
   - [x] Tests unitaires + IT (paiement → en attente → livraison → disponibles → expiration) ; `mvnw test` vert ; OpenAPI, Postman, `progress.md`, commit.
-- [ ] **Points de fidélité — session 2 sur 2 : utiliser une récompense.** `loyaltyTierKey` au devis et à la commande (400 si combiné avec une campagne) ; points retirés à la commande (plus anciens d'abord) ; récompense figée sur la commande (remise et livraison offerte), gardée par `updateOrder` ; annulation → points rendus ; IT + docs.
+- [x] **Points de fidélité — session 2 sur 2 : utiliser une récompense** (2026-11-16). `loyaltyTierKey` au devis et à la commande (400 si combiné avec une campagne) ; points retirés à la commande (plus anciens d'abord) ; récompense figée sur la commande (remise et livraison offerte), gardée par `updateOrder` ; annulation → points rendus ; IT + docs.
+  - [x] `DiscountContext` / `DiscountTermsSnapshot` + livraison offerte ; `OrderEntity.loyaltyTierKey` / `loyaltyPointsSpent` ; migration `2026-11-16-loyalty-rewards.sql` (passée en local).
+  - [x] `LoyaltyService` : `resolveReward`, `checkRewardApplicable`, `redeem`, `restoreRedeemedPoints`, `releaseOrder` ; 4 exceptions + `ErrorCode` + handlers.
+  - [x] Branchements : création, devis, annulation, remboursement, batch d'annulation, suppression.
+  - [x] Tests unitaires + IT `LoyaltyFlowIT` (5/5) ; `mvnw test` vert.
+  - [x] OpenAPI, `*ApiSpec`, Postman, `progress.md`, commit.
 
 - [x] **Limite d'utilisation par utilisateur sur les campagnes de remise** (2026-11-16, estimé ~1 h 30). `discount_campaign.maxUsesPerUser` (nullable = illimité). Une utilisation = une commande de l'utilisateur avec cette campagne où la remise a été accordée (`discountAmount > 0`), hors `CANCELED` / `REFUNDED` (une annulation ou un remboursement rend l'utilisation). Contrôle au passage de commande et au devis → 409 `DISCOUNT_USAGE_LIMIT_REACHED`. `updateOrder` ne compte pas une nouvelle utilisation.
   - [x] Entité, DTO admin (create/update/response), `DiscountContext` (exposé par `GET /discounts/active`), migration SQL + `databaseSchemaInitFile.sql`.

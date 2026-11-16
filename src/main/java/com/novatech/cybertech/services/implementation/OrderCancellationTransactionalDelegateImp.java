@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.enums.OrderStatus;
@@ -50,6 +51,7 @@ public class OrderCancellationTransactionalDelegateImp implements OrderCancellat
     private final OrderRepository orderRepository;
     private final PaymentService paymentService;
     private final StockService stockService;
+    private final LoyaltyService loyaltyService;
 
     @Override
     @Transactional
@@ -122,6 +124,7 @@ public class OrderCancellationTransactionalDelegateImp implements OrderCancellat
         // this order would leave a deleted Redis TTL sentinel behind for a reservation the DB
         // rollback just restored to ACTIVE/COMMITTED.
         final OrderEntity saved = orderRepository.save(orderEntity);
+        loyaltyService.restoreRedeemedPoints(saved);
 
         // Release any reserved stock for the cancelled order — mirrors deleteByUUID(). Handles
         // both an ACTIVE reservation (never committed) and a COMMITTED one (order already PAID):

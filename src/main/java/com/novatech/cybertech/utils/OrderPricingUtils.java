@@ -1,5 +1,7 @@
 package com.novatech.cybertech.utils;
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.services.core.OrderPriceCalculationService;
 import com.novatech.cybertech.dto.request.order.OrderItemPriceDto;
 import com.novatech.cybertech.dto.request.order.PriceCalculationRequestDto;
 import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
@@ -131,5 +133,21 @@ public final class OrderPricingUtils {
                 DeliveryEstimateUtils.estimate(result.getDeliveryWindow(), order.getOrderDate());
         order.setEstimatedDeliveryFrom(estimate.from());
         order.setEstimatedDeliveryTo(estimate.to());
+    }
+
+    /**
+     * Price a cart request with a loyalty reward's terms when one is used, else with the current
+     * terms of the request's campaign — the same call for the quote and the order.
+     *
+     * @param reward the reward from {@code LoyaltyService#resolveReward}, or {@code null}.
+     */
+    public static PriceCalculationResultDto priceCart(final OrderPriceCalculationService priceService,
+                                                      final PriceCalculationRequestDto request, final LoyaltyReward reward) {
+        return reward == null ? priceService.calculate(request) : priceService.calculate(request, reward.terms());
+    }
+
+    /** discountKey to price with: the reward's ({@code LOYALTY_<tierKey>}) when one is used, else {@code discountKey}. */
+    public static String effectiveDiscountKey(final LoyaltyReward reward, final String discountKey) {
+        return reward == null ? discountKey : reward.terms().discountKey();
     }
 }

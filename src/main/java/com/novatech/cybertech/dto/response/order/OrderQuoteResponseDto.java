@@ -45,4 +45,10 @@ public class OrderQuoteResponseDto {
 
     @Schema(description = "ISO 4217 code of every amount.", example = "EUR")
     private String currency;
+
+    @Schema(description = "Loyalty tier of the reward quoted (discountKey is then LOYALTY_<tierKey>); null without reward.", example = "GOLD", nullable = true)
+    private String loyaltyTierKey;
+
+    @Schema(description = "Points the reward would cost; null without reward.", example = "2500", nullable = true)
+    private Integer loyaltyPointsCost;
 }

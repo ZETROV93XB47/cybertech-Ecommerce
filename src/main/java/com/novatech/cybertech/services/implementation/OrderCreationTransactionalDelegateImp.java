@@ -1,5 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.request.order.PriceCalculationRequestDto;
@@ -50,6 +52,7 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
     private final OrderValidator orderValidatorChain;
     private final OrderPriceCalculationService orderPriceCalculationService;
     private final DiscountCampaignService discountCampaignService;
+    private final LoyaltyService loyaltyService;
 
     @Override
     @Transactional
@@ -70,16 +73,19 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
         // (see CartItemEntity) — this is the moment the price actually gets locked in for the
         // order, at time of purchase rather than at time of add-to-cart. Same request as the
         // order quote (OrderManagementService#quote), so a quote matches the order placed after it.
+        // A loyalty reward replaces the campaign (never both) and is priced with its own terms.
+        final LoyaltyReward reward = loyaltyService.resolveReward(user, req.getLoyaltyTierKey(), req.getDiscountKey());
         final PriceCalculationRequestDto priceRequest = OrderPricingUtils.cartPriceRequest(
-                cartItems, req.getDiscountKey(), req.getShippingProvider(), req.getShippingType());
+                cartItems, OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()), req.getShippingProvider(), req.getShippingType());
 
-        final PriceCalculationResultDto priceResult = orderPriceCalculationService.calculate(priceRequest);
+        final PriceCalculationResultDto priceResult = OrderPricingUtils.priceCart(orderPriceCalculationService, priceRequest, reward);
+        loyaltyService.checkRewardApplicable(reward, priceResult);
         // One user has one cart and placing an order empties it in this transaction, so two
         // concurrent placements of the same user cannot both pass this count (see below).
         discountCampaignService.checkUsageLimit(user, priceResult);
         log.info("Order {}: {} line(s) from cart {}, subtotal {} - discount {} + shipping {} = total {} EUR (discountKey={}, shipping={} {})",
                 orderUuid, cartItems.size(), cart.getUuid(), priceResult.getBaseAmount(), priceResult.getDiscountAmount(),
-                priceResult.getShippingCost(), priceResult.getFinalAmount(), req.getDiscountKey(), req.getShippingProvider(), req.getShippingType());
+                priceResult.getShippingCost(), priceResult.getFinalAmount(), priceResult.getDiscountKey(), req.getShippingProvider(), req.getShippingType());
 
         final List<OrderItemEntity> orderItems = cartItems.stream()
                 .map(item -> OrderItemEntity.builder()
@@ -94,8 +100,10 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
                 .uuid(orderUuid)
                 .userEntity(user)
                 .orderItemEntities(orderItems)
-                .discountKey(req.getDiscountKey())
+                .discountKey(priceResult.getDiscountKey())
                 .discountTerms(DiscountTermsSnapshot.from(priceResult.getAppliedDiscount()))
+                .loyaltyTierKey(reward != null ? reward.tierKey() : null)
+                .loyaltyPointsSpent(reward != null ? reward.requiredPoints() : null)
                 .status(OrderStatus.CREATED)
                 .orderDate(LocalDateTime.now())
                 .shippingProvider(req.getShippingProvider())
@@ -116,6 +124,9 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
 
         order.setStatus(OrderStatus.AWAITING_PAYMENT);
         final OrderEntity savedOrder = orderRepository.save(order);
+
+        // Spend the reward's points now, in this transaction: a failure below rolls them back too.
+        loyaltyService.redeem(savedOrder);
 
         // Reserve stock (throws -> this transaction rolls back, nothing committed).
         stockService.reserveStock(orderUuid, quantities);

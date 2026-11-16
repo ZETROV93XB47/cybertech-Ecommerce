@@ -1,5 +1,6 @@
 package com.novatech.cybertech.repositories;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.novatech.cybertech.entities.LoyaltyAccountEntity;
 import com.novatech.cybertech.entities.LoyaltyTransactionEntity;
 import com.novatech.cybertech.entities.enums.LoyaltyTransactionType;
@@ -23,19 +24,32 @@ public interface LoyaltyTransactionRepository extends CrudBaseRepository<Loyalty
     @EntityGraph(attributePaths = "order")
     Page<LoyaltyTransactionEntity> findByAccount_User_KeycloakId(String keycloakId, Pageable pageable);
 
-    /** The lot of {@code account} that expires first among those with unspent points. */
-    Optional<LoyaltyTransactionEntity> findFirstByAccountAndTypeAndRemainingPointsGreaterThanOrderByExpiresAtAsc(
-            LoyaltyAccountEntity account, LoyaltyTransactionType type, int remainingPoints);
+    Optional<LoyaltyTransactionEntity> findByOrder_IdAndType(Long orderId, LoyaltyTransactionType type);
 
     /**
-     * Ids of the earned lots past their expiry date that still hold points, after {@code afterId}
-     * in id order: the job reads them page by page with the last id of the previous page.
+     * The lot of {@code account} that expires first among those with unspent points. A lot is
+     * any movement with {@code remainingPoints} (EARN, and REDEEM_CANCELED for points given back).
+     */
+    Optional<LoyaltyTransactionEntity> findFirstByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAsc(
+            LoyaltyAccountEntity account, int remainingPoints);
+
+    /** Lots of {@code account} with unspent points, the first to expire first: spent in this order. */
+    List<LoyaltyTransactionEntity> findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(
+            LoyaltyAccountEntity account, int remainingPoints);
+
+    /** Unlinks the movements of an order about to be deleted: the history keeps them, without order. */
+    @Modifying
+    @Query("UPDATE LoyaltyTransactionEntity t SET t.order = NULL WHERE t.order.id = :orderId")
+    int detachOrder(@Param("orderId") Long orderId);
+
+    /**
+     * Ids of the lots past their expiry date that still hold points, after {@code afterId} in id
+     * order: the job reads them page by page with the last id of the previous page.
      */
     @Query("""
             SELECT t.id
             FROM   LoyaltyTransactionEntity t
-            WHERE  t.type = com.novatech.cybertech.entities.enums.LoyaltyTransactionType.EARN
-            AND    t.remainingPoints > 0
+            WHERE  t.remainingPoints > 0
             AND    t.expiresAt <= :now
             AND    t.id > :afterId
             ORDER  BY t.id

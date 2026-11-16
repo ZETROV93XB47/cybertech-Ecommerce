@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
@@ -76,6 +77,9 @@ class OrderPriceBreakdownTest {
 
     private OrderCreationTransactionalDelegateImp delegate;
 
+    @Mock
+    private LoyaltyService loyaltyService;
+
     @BeforeEach
     void setUp() {
         final DiscountStrategyFactory discountStrategyFactory = new DiscountStrategyFactory(Map.of(
@@ -88,7 +92,7 @@ class OrderPriceBreakdownTest {
         final OrderPriceCalculationServiceImp priceService =
                 new OrderPriceCalculationServiceImp(discountStrategyFactory, discountCampaignService, shippingFactory);
 
-        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService);
+        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService);
         lenient().when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

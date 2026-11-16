@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
@@ -71,6 +72,9 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
     private OrderRepository orderRepository;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private LoyaltyService loyaltyService;
 
     @InjectMocks
     private OrderPaymentConfirmationTransactionalDelegateImp delegate;
@@ -283,6 +287,8 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
         final ArgumentCaptor<OrderEntity> cap = ArgumentCaptor.forClass(OrderEntity.class);
         verify(orderRepository).save(cap.capture());
         assertThat(cap.getValue().getStatus()).isEqualTo(OrderStatus.REFUNDED);
+        // A fully refunded order gives back the points its loyalty reward cost.
+        verify(loyaltyService).restoreRedeemedPoints(cap.getValue());
     }
 
     @Test

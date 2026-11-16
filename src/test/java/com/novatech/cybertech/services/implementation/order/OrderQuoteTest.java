@@ -1,5 +1,7 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderQuoteRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
@@ -99,6 +101,9 @@ class OrderQuoteTest {
     private Jwt jwt;
     private UserEntity user;
 
+    @Mock
+    private LoyaltyService loyaltyService;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -110,10 +115,10 @@ class OrderQuoteTest {
                 new ShippingProviderStrategyFactory(Map.of(
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
-        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService);
+        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService);
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
@@ -245,5 +250,44 @@ class OrderQuoteTest {
         assertThatThrownBy(() -> service.quote(quoteRequest("EXPIRED_PROMO", ShippingType.STANDARD), jwt))
                 .isInstanceOf(DiscountTypeNotActiveException.class);
         verifyNoInteractions(orderRepository, stockService, paymentService);
+    }
+
+    @Test
+    @DisplayName("loyalty reward PLATINUM: -8 % and free shipping, keyed LOYALTY_PLATINUM, equals the placed order, points spent at placement")
+    void loyaltyReward_quoteEqualsPlacedOrder() {
+        cartWith("100.00", 2);
+        final LoyaltyReward reward = new LoyaltyReward("PLATINUM", 5_000, DiscountContext.builder().discountKey("LOYALTY_PLATINUM")
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("8.00")).freeShipping(true).build());
+        when(loyaltyService.resolveReward(user, "PLATINUM", NO_DISCOUNT_KEY)).thenReturn(reward);
+
+        final OrderQuoteResponseDto quote = service.quote(OrderQuoteRequestDto.builder().loyaltyTierKey("PLATINUM")
+                .shippingProvider(ShippingProvider.DHL).shippingType(ShippingType.EXPRESS).build(), jwt);
+
+        assertThat(quote.getDiscountKey()).isEqualTo("LOYALTY_PLATINUM");
+        assertThat(quote.getDiscountAmount()).isEqualByComparingTo("16.00");
+        assertThat(quote.isDiscountApplied()).isTrue();
+        assertThat(quote.getShippingCost()).isEqualByComparingTo("0.00");
+        assertThat(quote.getTotalAmount()).isEqualByComparingTo("184.00");
+        assertThat(quote.getLoyaltyTierKey()).isEqualTo("PLATINUM");
+        assertThat(quote.getLoyaltyPointsCost()).isEqualTo(5_000);
+        verify(loyaltyService).checkRewardApplicable(eq(reward), any());
+        verify(loyaltyService, never()).redeem(any());
+
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        final OrderEntity placed = creationDelegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequestBuilder()
+                .loyaltyTierKey("PLATINUM").shippingProvider(ShippingProvider.DHL).shippingType(ShippingType.EXPRESS).build(), KEYCLOAK_ID);
+        assertThat(placed.getTotalAmount().getAmount()).isEqualByComparingTo(quote.getTotalAmount());
+        assertThat(placed.getShippingCost()).isEqualByComparingTo("0.00");
+        assertThat(placed.getDiscountTerms().getFreeShipping()).isTrue();
+        verify(loyaltyService).redeem(placed);
+    }
+
+    @Test
+    @DisplayName("quote without reward: no loyalty fields")
+    void noReward_noLoyaltyFields() {
+        cartWith("80.00", 1);
+        final OrderQuoteResponseDto quote = service.quote(quoteRequest(NO_DISCOUNT_KEY, ShippingType.STANDARD), jwt);
+        assertThat(quote.getLoyaltyTierKey()).isNull();
+        assertThat(quote.getLoyaltyPointsCost()).isNull();
     }
 }

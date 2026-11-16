@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderItemPriceDto;
 import com.novatech.cybertech.dto.request.order.PriceCalculationRequestDto;
@@ -324,5 +325,34 @@ class OrderPriceCalculationServiceImpTest {
         assertThat(result.getFinalAmount()).isEqualByComparingTo("115.00");
         assertThat(result.getAppliedDiscount().calculationType()).isEqualTo(DiscountCalculationType.NONE);
         verify(discountStrategyFactory, never()).getStrategy(any());
+    }
+
+    @Test
+    @DisplayName("loyalty reward with free shipping: shipping fee 0 whatever the provider, discount still applied")
+    void freeShippingTermsZeroTheFee() {
+        final DiscountContext reward = DiscountContext.builder().discountKey("LOYALTY_PLATINUM")
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("8")).freeShipping(true).build();
+        when(discountStrategyFactory.getStrategy(DiscountCalculationType.PERCENTAGE)).thenReturn(strategy);
+        when(strategy.calculateDiscount(any(BigDecimal.class), anyList(), any(DiscountContext.class))).thenReturn(new BigDecimal("8.00"));
+
+        final PriceCalculationResultDto result = service.calculate(request("LOYALTY_PLATINUM", item("100.00", 1)), reward);
+
+        assertThat(result.getShippingCost()).isEqualByComparingTo("0.00");
+        assertThat(result.getFinalAmount()).isEqualByComparingTo("92.00");
+        assertThat(result.getDiscountKey()).isEqualTo("LOYALTY_PLATINUM");
+        verify(shippingProviderService, never()).calculateShippingCost(any());
+    }
+
+    @Test
+    @DisplayName("free shipping survives the order snapshot, so a modification keeps it")
+    void freeShippingKeptBySnapshot() {
+        final DiscountContext reward = DiscountContext.builder().discountKey("LOYALTY_DIAMOND")
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("10")).freeShipping(true).build();
+
+        final DiscountContext reloaded = DiscountTermsSnapshot.from(reward).toDiscountContext("LOYALTY_DIAMOND");
+
+        assertThat(reloaded.grantsFreeShipping()).isTrue();
+        assertThat(DiscountTermsSnapshot.from(percentageContext("BLACK_FRIDAY", BigDecimal.TEN))
+                .toDiscountContext("BLACK_FRIDAY").grantsFreeShipping()).isFalse();
     }
 }

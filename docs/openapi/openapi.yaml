@@ -698,7 +698,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/OrderQuoteResponseDto"
         "400":
-          description: "Validation error, or unknown / inactive campaign (DISCOUNT_TYPE_NOT_ACTIVE)"
+          description: "Validation error, or unknown / inactive campaign (DISCOUNT_TYPE_NOT_ACTIVE); or loyaltyTierKey sent with a campaign (LOYALTY_REWARD_NOT_COMBINABLE): discountKey must then be NO_DISCOUNT"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+        "404":
+          description: No active loyalty tier has this loyaltyTierKey (LOYALTY_TIER_NOT_FOUND)
           content:
             application/json:
               schema:
@@ -710,7 +716,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponseDto"
         "409":
-          description: "The cart is empty (CART_IS_EMPTY); or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)"
+          description: "The cart is empty (CART_IS_EMPTY); or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED); or not enough available loyalty points for the reward (INSUFFICIENT_LOYALTY_POINTS), or a products subtotal below the reward's minimum (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED)"
           content:
             application/json:
               schema:
@@ -757,7 +763,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/OrderResponseDto"
         "400":
-          description: Invalid request or validation error
+          description: "Invalid request or validation error; or loyaltyTierKey sent with a campaign (LOYALTY_REWARD_NOT_COMBINABLE): discountKey must then be NO_DISCOUNT"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+        "404":
+          description: No active loyalty tier has this loyaltyTierKey (LOYALTY_TIER_NOT_FOUND)
           content:
             application/json:
               schema:
@@ -775,7 +787,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponseDto"
         "409":
-          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the product lines in shortage; or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)"
+          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the product lines in shortage; or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED); or not enough available loyalty points for the reward (INSUFFICIENT_LOYALTY_POINTS), or a products subtotal below the reward's minimum (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED)"
           content:
             application/json:
               schema:
@@ -4595,6 +4607,10 @@ components:
           - DISCOUNT_CAMPAIGN_NOT_FOUND
           - DISCOUNT_CAMPAIGN_ALREADY_EXISTS
           - DISCOUNT_USAGE_LIMIT_REACHED
+          - LOYALTY_REWARD_NOT_COMBINABLE
+          - LOYALTY_TIER_NOT_FOUND
+          - INSUFFICIENT_LOYALTY_POINTS
+          - LOYALTY_REWARD_MIN_ORDER_NOT_REACHED
           - PUSH_SERVICE_NOT_CONFIGURED
           - PUSH_SUBSCRIPTION_CONFLICT
           - INVALID_PUSH_ENDPOINT
@@ -5165,6 +5181,17 @@ components:
           description: When the order was delivered (status DELIVERED); null before.
           example: 2026-10-15T14:30:00
           nullable: true
+        loyaltyTierKey:
+          type: string
+          description: Loyalty tier whose reward paid the order (discountKey is then LOYALTY_<tierKey>); null without reward.
+          example: GOLD
+          nullable: true
+        loyaltyPointsSpent:
+          type: integer
+          format: int32
+          description: Points the reward cost; given back when the order is canceled or refunded. Null without reward.
+          example: 2500
+          nullable: true
         orderItems:
           type: array
           items:
@@ -5188,6 +5215,13 @@ components:
           default: NO_DISCOUNT
           description: Campaign to apply; NO_DISCOUNT when omitted.
           minLength: 1
+        loyaltyTierKey:
+          type: string
+          description: "Loyalty tier whose reward to use (GET /loyalty/tiers); its points\
+            \ are spent when the order is placed. Never combined with a campaign: discountKey\
+            \ must then be NO_DISCOUNT."
+          example: GOLD
+          nullable: true
       required:
       - discountKey
       - shippingProvider
@@ -5234,6 +5268,17 @@ components:
           type: string
           description: ISO 4217 code of every amount.
           example: EUR
+        loyaltyTierKey:
+          type: string
+          description: Loyalty tier of the reward quoted (discountKey is then LOYALTY_<tierKey>); null without reward.
+          example: GOLD
+          nullable: true
+        loyaltyPointsCost:
+          type: integer
+          format: int32
+          description: Points the reward would cost; null without reward.
+          example: 2500
+          nullable: true
     OrderPlacingRequestDto:
       type: object
       description: OrderPlacingRequestDto for placing order
@@ -5270,6 +5315,13 @@ components:
         discountKey:
           type: string
           minLength: 1
+        loyaltyTierKey:
+          type: string
+          description: "Loyalty tier whose reward to use (GET /loyalty/tiers); its points\
+            \ are spent when the order is placed. Never combined with a campaign: discountKey\
+            \ must then be NO_DISCOUNT."
+          example: GOLD
+          nullable: true
       required:
       - discountKey
       - paymentType

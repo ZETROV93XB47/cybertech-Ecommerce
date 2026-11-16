@@ -249,6 +249,10 @@ CREATE TABLE orderTable
     discountFixedAmount     DECIMAL(19, 2),
     discountMinOrderAmount  DECIMAL(19, 2),
     discountMaxAmount       DECIMAL(19, 2),
+    discountFreeShipping    BOOLEAN,         -- récompense fidélité : livraison offerte
+    -- Récompense fidélité utilisée (nullable : commande sans récompense)
+    loyaltyTierKey          VARCHAR(255),
+    loyaltyPointsSpent      INT,
     -- Dates de livraison indicatives (nullable : commandes antérieures)
     estimatedDeliveryFrom   DATE,
     estimatedDeliveryTo     DATE,

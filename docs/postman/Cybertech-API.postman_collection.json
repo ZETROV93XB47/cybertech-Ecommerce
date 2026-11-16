@@ -1058,7 +1058,7 @@
               "mode": "raw",
               "raw": "{\n  \"paymentType\": \"VISA\",\n  \"shippingType\": \"STANDARD\",\n  \"shippingProvider\": \"DHL\",\n  \"shippingStreet\": \"21 Rue du Test\",\n  \"shippingCity\": \"Paris\",\n  \"shippingZipCode\": \"75001\",\n  \"shippingCountry\": \"France\",\n  \"discountKey\": \"NO_DISCOUNT\"\n}"
             },
-            "description": "Place an order from the user's existing cart. Identity comes from the JWT subject (no `userUuid` accepted).\n\n- Roles: USER or ADMIN\n- Success: 201 with `OrderResponseDto`, including the price breakdown: `totalAmount = max(0, subtotalAmount - discountAmount) + shippingCost`, all in `currency`. Orders placed before the breakdown existed return `subtotalAmount`, `discountAmount`, `shippingCost` and `discountCalculationType` as null.\n- Errors: 409 empty cart (`CART_IS_EMPTY`), 402 payment failure, 409 stock conflict."
+            "description": "Place an order from the user's existing cart. Identity comes from the JWT subject (no `userUuid` accepted).\n\n- Roles: USER or ADMIN\n- Success: 201 with `OrderResponseDto`, including the price breakdown: `totalAmount = max(0, subtotalAmount - discountAmount) + shippingCost`, all in `currency`. Orders placed before the breakdown existed return `subtotalAmount`, `discountAmount`, `shippingCost` and `discountCalculationType` as null.\n- Errors: 409 empty cart (`CART_IS_EMPTY`), 402 payment failure, 409 stock conflict.\n\n- Loyalty reward: optional `loyaltyTierKey` (GET /loyalty/tiers), with `discountKey` NO_DISCOUNT. The order gets discountKey `LOYALTY_<tierKey>`, the reward's discount (and free shipping for PLATINUM / DIAMOND); its points are spent at placement and given back if the order is canceled or refunded.\n- 400 LOYALTY_REWARD_NOT_COMBINABLE (with a campaign) / 404 LOYALTY_TIER_NOT_FOUND / 409 INSUFFICIENT_LOYALTY_POINTS / 409 LOYALTY_REWARD_MIN_ORDER_NOT_REACHED."
           },
           "event": [
             {
@@ -1118,7 +1118,7 @@
               "mode": "raw",
               "raw": "{\n  \"shippingType\": \"STANDARD\",\n  \"shippingProvider\": \"DHL\",\n  \"discountKey\": \"NO_DISCOUNT\"\n}"
             },
-            "description": "Price of the order `Place order` would create now from the caller's cart (lines and current prices come from the server cart, never from the body), with the same computation: `totalAmount` equals the total of the order placed right after with the same options. No side effect (no order, no stock reservation, no payment).\n\n- Roles: USER or ADMIN\n- Body: `shippingType`, `shippingProvider`, optional `discountKey` (default `NO_DISCOUNT`).\n- Success: 200 with `OrderQuoteResponseDto` (`subtotalAmount`, `discountKey`, `discountCalculationType`, `discountAmount`, `discountApplied` — false without campaign or below `minOrderAmount` —, `minOrderAmount`, `shippingCost`, `totalAmount`, `currency`).\n- Errors: 409 empty cart (`CART_IS_EMPTY`), 400 unknown/inactive campaign (`DISCOUNT_TYPE_NOT_ACTIVE`) or validation (`INVALID_REQUEST`), 429 rate limit (same budget as the cart)."
+            "description": "Price of the order `Place order` would create now from the caller's cart (lines and current prices come from the server cart, never from the body), with the same computation: `totalAmount` equals the total of the order placed right after with the same options. No side effect (no order, no stock reservation, no payment).\n\n- Roles: USER or ADMIN\n- Body: `shippingType`, `shippingProvider`, optional `discountKey` (default `NO_DISCOUNT`).\n- Success: 200 with `OrderQuoteResponseDto` (`subtotalAmount`, `discountKey`, `discountCalculationType`, `discountAmount`, `discountApplied` — false without campaign or below `minOrderAmount` —, `minOrderAmount`, `shippingCost`, `totalAmount`, `currency`).\n- Errors: 409 empty cart (`CART_IS_EMPTY`), 400 unknown/inactive campaign (`DISCOUNT_TYPE_NOT_ACTIVE`) or validation (`INVALID_REQUEST`), 429 rate limit (same budget as the cart).\n\n- Loyalty reward: optional `loyaltyTierKey` (GET /loyalty/tiers), with `discountKey` NO_DISCOUNT. The order gets discountKey `LOYALTY_<tierKey>`, the reward's discount (and free shipping for PLATINUM / DIAMOND); its points are spent at placement and given back if the order is canceled or refunded.\n- 400 LOYALTY_REWARD_NOT_COMBINABLE (with a campaign) / 404 LOYALTY_TIER_NOT_FOUND / 409 INSUFFICIENT_LOYALTY_POINTS / 409 LOYALTY_REWARD_MIN_ORDER_NOT_REACHED."
           },
           "event": [
             {
@@ -1127,6 +1127,76 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/services/management/order/quote"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"subtotalAmount\": 2499.99,\n  \"discountKey\": \"NO_DISCOUNT\",\n  \"discountCalculationType\": \"NONE\",\n  \"discountAmount\": 0.00,\n  \"discountApplied\": false,\n  \"minOrderAmount\": null,\n  \"shippingCost\": 15.00,\n  \"totalAmount\": 2514.99,\n  \"currency\": \"EUR\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Quote order with a loyalty reward",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/management/order/quote",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "management",
+                "order",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shippingType\": \"EXPRESS\",\n  \"shippingProvider\": \"DHL\",\n  \"discountKey\": \"NO_DISCOUNT\",\n  \"loyaltyTierKey\": \"BRONZE\"\n}"
+            },
+            "description": "Price of my cart paid with the BRONZE reward (-5 %, 500 points). Read-only: a quote spends no point.\n\n- Loyalty reward: optional `loyaltyTierKey` (GET /loyalty/tiers), with `discountKey` NO_DISCOUNT. The order gets discountKey `LOYALTY_<tierKey>`, the reward's discount (and free shipping for PLATINUM / DIAMOND); its points are spent at placement and given back if the order is canceled or refunded.\n- 400 LOYALTY_REWARD_NOT_COMBINABLE (with a campaign) / 404 LOYALTY_TIER_NOT_FOUND / 409 INSUFFICIENT_LOYALTY_POINTS / 409 LOYALTY_REWARD_MIN_ORDER_NOT_REACHED.\n- Success: 200, discountKey LOYALTY_BRONZE, loyaltyTierKey and loyaltyPointsCost set."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 (or 409 without enough points)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Priced with the reward\", () => { const b = pm.response.json(); pm.expect(b.discountKey).to.eql(\"LOYALTY_BRONZE\"); pm.expect(b.loyaltyPointsCost).to.eql(500); });",
+                  "}"
                 ]
               }
             }
