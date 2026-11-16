@@ -35,6 +35,7 @@ public class TestSecurityConfig {
             "/api/v1/services/product/**",
             "/api/v1/services/review/get/**",
             "/api/v1/services/discounts/**",
+            "/api/v1/services/loyalty/tiers",
             "/api/v1/services/shipping/**",
             "/api/v1/services/notifications/push/public-key",
             // Public reviews of a product page (GET only exists under this prefix).

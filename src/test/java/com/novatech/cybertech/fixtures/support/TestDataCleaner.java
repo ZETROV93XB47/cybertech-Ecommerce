@@ -33,6 +33,8 @@ public class TestDataCleaner {
             "keycloak_outbox",
             "stockAlertTable",
             "recommendationTable",
+            "loyaltyTransactionTable",
+            "loyaltyAccountTable",
             "productTable",
             "userTable"
     );

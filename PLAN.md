@@ -1,5 +1,13 @@
 # Plan
 
+- [x] **Points de fidélité — session 1 sur 2 : gagner, afficher, expirer** (2026-11-16, estimé ~2 h). Décisions du propriétaire : 1 point par euro payé sur les produits (après remise, hors port, arrondi inférieur) ; points « EN ATTENTE » tant que la commande n'est pas livrée, « DISPONIBLES » à `DELIVERED` ; une commande passe `SHIPPED` → `DELIVERED` 1 h après `shippedAt` (le délai de grâce de 30 min court avant l'expédition, donc pas de conflit) ; 5 paliers de 500 à 10 000 points, récompense différente par palier ; jamais cumulé avec une campagne de remise ; expiration des points ; historique.
+  - [x] Passage `SHIPPED` → `DELIVERED` : étape de batch après l'expédition dans le job des commandes, `deliveredAt` sur la commande, délai réglable (`cybertech.shipping.delivery-delay=1h`).
+  - [x] Modèle : `loyaltyAccountTable` (solde, `@Version`), `loyaltyTransactionTable` (EARN / REDEEM / EXPIRE..., lots EARN avec `remainingPoints` + `expiresAt`), `loyaltyTierTable` (5 paliers seedés) ; migration SQL + `databaseSchemaInitFile.sql`.
+  - [x] Crédit à la livraison dans la même transaction que `DELIVERED` (une seule fois par commande, contrainte unique) ; points en attente calculés depuis les commandes payées non livrées (une annulation les fait disparaître sans écriture).
+  - [x] Expiration des lots (12 mois, job quotidien) ; endpoints `GET /loyalty/me`, `GET /loyalty/me/history`, `GET /loyalty/tiers` (public).
+  - [x] Tests unitaires + IT (paiement → en attente → livraison → disponibles → expiration) ; `mvnw test` vert ; OpenAPI, Postman, `progress.md`, commit.
+- [ ] **Points de fidélité — session 2 sur 2 : utiliser une récompense.** `loyaltyTierKey` au devis et à la commande (400 si combiné avec une campagne) ; points retirés à la commande (plus anciens d'abord) ; récompense figée sur la commande (remise et livraison offerte), gardée par `updateOrder` ; annulation → points rendus ; IT + docs.
+
 - [x] **Limite d'utilisation par utilisateur sur les campagnes de remise** (2026-11-16, estimé ~1 h 30). `discount_campaign.maxUsesPerUser` (nullable = illimité). Une utilisation = une commande de l'utilisateur avec cette campagne où la remise a été accordée (`discountAmount > 0`), hors `CANCELED` / `REFUNDED` (une annulation ou un remboursement rend l'utilisation). Contrôle au passage de commande et au devis → 409 `DISCOUNT_USAGE_LIMIT_REACHED`. `updateOrder` ne compte pas une nouvelle utilisation.
   - [x] Entité, DTO admin (create/update/response), `DiscountContext` (exposé par `GET /discounts/active`), migration SQL + `databaseSchemaInitFile.sql`.
   - [x] Requête de comptage `OrderRepository`, `DiscountCampaignService#checkUsageLimit`, exception + `ErrorCode` + handler.

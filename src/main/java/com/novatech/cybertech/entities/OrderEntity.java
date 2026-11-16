@@ -76,6 +76,14 @@ public class OrderEntity extends BaseEntity<Long> {
     @Column(name = "paidAt")
     private LocalDateTime paidAt;
 
+    /**
+     * When the order became {@code DELIVERED}: {@code DeliverShippedOrdersTasklet} marks a
+     * {@code SHIPPED} order delivered {@code cybertech.shipping.delivery-delay} after
+     * {@link #shippedAt} (carriers are simulated). Its loyalty points become available then.
+     */
+    @Column(name = "deliveredAt")
+    private LocalDateTime deliveredAt;
+
     @Column(name = "shippingType", nullable = false)
     @Enumerated(EnumType.STRING)
     private ShippingType shippingType;

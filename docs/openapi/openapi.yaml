@@ -2443,6 +2443,126 @@ paths:
                 $ref: "#/components/schemas/ErrorResponseDto"
       security:
       - keycloak: []
+  /api/v1/services/loyalty/me:
+    get:
+      tags:
+      - Loyalty
+      summary: My loyalty points
+      description: "1 point per euro paid for the products (after discount, without shipping, rounded down). Points of a paid order are pending until it is delivered (about 1 hour after shipping), then available for 12 months. A canceled order never earns points. unlockedTierKeys lists the rewards the available points can pay for. A user who never earned points gets zeros."
+      operationId: getMySummary
+      parameters:
+      - name: X-API-VERSION
+        in: header
+        schema:
+          type: string
+          default: 1.0.0
+          enum:
+          - "1.0"
+      responses:
+        "200":
+          description: Points summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoyaltySummaryResponseDto"
+        "401":
+          description: Unauthorized - User not logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+      security:
+      - keycloak: []
+  /api/v1/services/loyalty/me/history:
+    get:
+      tags:
+      - Loyalty
+      summary: My points history (paginated)
+      description: "Movements of the connected user's points, as a PagedModel ({content, page}): EARN (delivered order), REDEEM (reward used), REDEEM_CANCELED (points given back), EXPIRE. Pending points are not movements yet: see GET /loyalty/me. Defaults: page=0, size=20, sort=occurredAt,desc."
+      operationId: getMyHistory
+      parameters:
+      - name: page
+        in: query
+        description: 0-based page index (default 0)
+        required: false
+        schema:
+          type: integer
+      - name: size
+        in: query
+        description: Page size (default 20, max 100)
+        required: false
+        schema:
+          type: integer
+      - name: sort
+        in: query
+        description: property,direction (default occurredAt,desc)
+        required: false
+        schema:
+          type: string
+      - name: X-API-VERSION
+        in: header
+        schema:
+          type: string
+          default: 1.0.0
+          enum:
+          - "1.0"
+      responses:
+        "200":
+          description: One page of movements (possibly empty)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedModelLoyaltyTransactionResponseDto"
+        "401":
+          description: Unauthorized - User not logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
+      security:
+      - keycloak: []
+  /api/v1/services/loyalty/tiers:
+    get:
+      tags:
+      - Loyalty
+      summary: Loyalty rewards catalogue (public)
+      description: Active tiers by required points. A reward costs its requiredPoints and is never combined with a discount campaign.
+      operationId: getTiers
+      parameters:
+      - name: X-API-VERSION
+        in: header
+        schema:
+          type: string
+          default: 1.0.0
+          enum:
+          - "1.0"
+      responses:
+        "200":
+          description: Active tiers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LoyaltyTierResponseDto"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponseDto"
   /api/v1/services/wishlist/my-wishlist:
     get:
       tags:
@@ -5039,6 +5159,12 @@ components:
           description: Indicative latest delivery day (ISO date); null on orders placed
             before estimates existed.
           example: 2026-10-16
+        deliveredAt:
+          type: string
+          format: date-time
+          description: When the order was delivered (status DELIVERED); null before.
+          example: 2026-10-15T14:30:00
+          nullable: true
         orderItems:
           type: array
           items:
@@ -5951,6 +6077,151 @@ components:
         requestedAt:
           type: string
           format: date-time
+    LoyaltyTierResponseDto:
+      type: object
+      properties:
+        tierKey:
+          type: string
+          example: PLATINUM
+        label:
+          type: string
+          example: "Platine : -8 % et livraison offerte"
+        requiredPoints:
+          type: integer
+          format: int32
+          description: "Points needed, and spent when the reward is used"
+          example: 5000
+        percentage:
+          type: number
+          description: "Percentage off the products, or null"
+          example: 8.00
+          nullable: true
+        fixedAmount:
+          type: number
+          description: "Amount off the products (voucher), or null"
+          nullable: true
+        minOrderAmount:
+          type: number
+          description: "Products subtotal needed to use the reward, or null"
+          nullable: true
+        maxDiscountAmount:
+          type: number
+          description: "Cap of the amount off, or null"
+          nullable: true
+        freeShipping:
+          type: boolean
+    PendingLoyaltyPointsDto:
+      type: object
+      properties:
+        orderUuid:
+          type: string
+          format: uuid
+        orderStatus:
+          type: string
+          example: SHIPPED
+          enum:
+          - CREATED
+          - AWAITING_PAYMENT
+          - PAYMENT_FAILED
+          - PAID
+          - AWAITING_SHIPPING
+          - SHIPPED
+          - DELIVERED
+          - RETURNED
+          - CANCELED
+          - REFUNDED
+        points:
+          type: integer
+          format: int32
+          example: 249
+    LoyaltySummaryResponseDto:
+      type: object
+      properties:
+        availablePoints:
+          type: integer
+          format: int32
+          description: Points that can be spent now
+          example: 1250
+        pendingPoints:
+          type: integer
+          format: int32
+          description: Points of paid orders not delivered yet
+          example: 249
+        pendingOrders:
+          type: array
+          description: "Pending points, per order"
+          items:
+            $ref: "#/components/schemas/PendingLoyaltyPointsDto"
+        nextExpiringPoints:
+          type: integer
+          format: int32
+          description: "Points of the lot that expires first, 0 without available points"
+          example: 300
+        nextExpirationAt:
+          type: string
+          format: date-time
+          description: "When those points expire, null without available points"
+          nullable: true
+        unlockedTierKeys:
+          type: array
+          description: Keys of the active tiers the available points unlock
+          items:
+            type: string
+        tiers:
+          type: array
+          description: "Active tiers, by required points"
+          items:
+            $ref: "#/components/schemas/LoyaltyTierResponseDto"
+    LoyaltyTransactionResponseDto:
+      type: object
+      properties:
+        uuid:
+          type: string
+          format: uuid
+        type:
+          type: string
+          example: EARN
+          enum:
+          - EARN
+          - REDEEM
+          - REDEEM_CANCELED
+          - EXPIRE
+        points:
+          type: integer
+          format: int32
+          description: "Signed: positive when points are added, negative when spent or expired"
+          example: 249
+        occurredAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: "EARN only: when the unspent points of this purchase expire"
+          nullable: true
+        remainingPoints:
+          type: integer
+          format: int32
+          description: "EARN only: points of this purchase still unspent"
+          nullable: true
+        orderUuid:
+          type: string
+          format: uuid
+          description: "Order that earned, spent or got back the points; null for an expiry"
+          nullable: true
+        tierKey:
+          type: string
+          description: "REDEEM / REDEEM_CANCELED: the tier used"
+          nullable: true
+    PagedModelLoyaltyTransactionResponseDto:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoyaltyTransactionResponseDto"
+        page:
+          $ref: "#/components/schemas/PageMetadata"
     PagedModelStockAlertResponseDto:
       type: object
       properties:

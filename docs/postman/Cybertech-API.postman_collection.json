@@ -2530,6 +2530,143 @@
       ]
     },
     {
+      "name": "Loyalty",
+      "description": "Loyalty points: 1 point per euro paid for the products, pending until the order is delivered (DeliverShippedOrdersTasklet, 1 h after shipping), then available for 12 months (LOYALTY_POINTS_EXPIRATION_JOB). Five reward tiers from 500 to 10 000 points, never combined with a discount campaign.",
+      "item": [
+        {
+          "name": "My loyalty points",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/loyalty/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "loyalty",
+                "me"
+              ]
+            },
+            "description": "Available and pending points, next expiry, unlocked tiers and the tiers catalogue.\n\n- Roles: any authenticated user\n- Success: 200 with `LoyaltySummaryResponseDto` (zeros for a user who never earned points)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has available and pending points\", () => { const b = pm.response.json(); pm.expect(b).to.have.property(\"availablePoints\"); pm.expect(b).to.have.property(\"pendingPoints\"); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "My points history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/loyalty/me/history?page=0&size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "loyalty",
+                "me",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Movements of the caller's points (EARN, REDEEM, REDEEM_CANCELED, EXPIRE) as a PagedModel.\n\n- Roles: any authenticated user\n- Defaults: page=0, size=20, sort=occurredAt,desc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Paged response\", () => pm.expect(pm.response.json()).to.have.property(\"content\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Loyalty tiers (public)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/loyalty/tiers",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "loyalty",
+                "tiers"
+              ]
+            },
+            "description": "Active reward tiers by required points.\n\n- Roles: none (public)\n- Success: 200 with `List<LoyaltyTierResponseDto>`.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Five tiers\", () => pm.expect(pm.response.json()).to.have.lengthOf(5));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Events",
       "description": "Browser-only behavioural events for the recommender (MongoDB, synced to Gorse). Purchases, cart, wishlist and review signals are produced by the backend.",
       "item": [

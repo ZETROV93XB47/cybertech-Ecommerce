@@ -75,5 +75,8 @@ public class OrderResponseDto {
     @Schema(description = "Indicative latest delivery day (ISO date); null on orders placed before estimates existed.", example = "2026-10-16", nullable = true)
     private LocalDate estimatedDeliveryTo;
 
+    @Schema(description = "When the order was delivered (status DELIVERED); null before.", example = "2026-10-15T14:30:00", nullable = true)
+    private LocalDateTime deliveredAt;
+
     private List<OrderItemResponseDto> orderItems;
 }

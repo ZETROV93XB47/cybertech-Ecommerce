@@ -18,6 +18,7 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.CLEAN_UP_EX
 import static com.novatech.cybertech.constants.CyberTechAppConstants.GORSE_SYNC_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.KEYCLOAK_OUTBOX_RECONCILIATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RECOMMENDATION_DIGEST_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_POINTS_EXPIRATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.STOCK_ALERT_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
@@ -35,6 +36,8 @@ public class BatchConfig {
     private static final String GORSE_SYNC_TASKLET = "GorseSyncTasklet";
     private static final String RECOMMENDATION_DIGEST_TASKLET = "RecommendationDigestTasklet";
     private static final String STOCK_ALERT_TASKLET = "StockAlertTasklet";
+    private static final String DELIVER_SHIPPED_ORDERS_TASKLET = "DeliverShippedOrdersTasklet";
+    private static final String LOYALTY_POINTS_EXPIRATION_TASKLET = "LoyaltyPointsExpirationTasklet";
 
     private final JobRepository jobRepository;
     private final PlatformTransactionManager platformTransactionManager;
@@ -49,6 +52,8 @@ public class BatchConfig {
     private final GorseSyncTasklet gorseSyncTasklet;
     private final RecommendationDigestTasklet recommendationDigestTasklet;
     private final StockAlertTasklet stockAlertTasklet;
+    private final DeliverShippedOrdersTasklet deliverShippedOrdersTasklet;
+    private final LoyaltyPointsExpirationTasklet loyaltyPointsExpirationTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
     private int schedulerPoolSize;
@@ -60,11 +65,13 @@ public class BatchConfig {
         final Step getAllFailedPaymentOrderStep = getAllFailedPaymentOrder();
         final Step cancelAllPendingOrdersByTime = cancelAllPendingOrdersByTime();
         final Step shipAllAwaitingShippingOrders = shipAllAwaitingShippingOrders();
+        final Step deliverShippedOrders = deliverShippedOrders();
 
         return new JobBuilder(REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB, jobRepository)
                 .start(getAllFailedPaymentOrderStep)
                 .next(cancelAllPendingOrdersByTime)
                 .next(shipAllAwaitingShippingOrders)
+                .next(deliverShippedOrders)
                 .listener(ordersSummaryReportListener)
                 .build();
     }
@@ -165,6 +172,29 @@ public class BatchConfig {
     public Step recommendationDigestStep() {
         return new StepBuilder(RECOMMENDATION_DIGEST_TASKLET, jobRepository)
                 .tasklet(recommendationDigestTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(DELIVER_SHIPPED_ORDERS_TASKLET)
+    public Step deliverShippedOrders() {
+        return new StepBuilder(DELIVER_SHIPPED_ORDERS_TASKLET, jobRepository)
+                .tasklet(deliverShippedOrdersTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(LOYALTY_POINTS_EXPIRATION_JOB)
+    public Job loyaltyPointsExpirationJob() {
+        return new JobBuilder(LOYALTY_POINTS_EXPIRATION_JOB, jobRepository)
+                .start(loyaltyPointsExpirationStep())
+                .build();
+    }
+
+    @Bean(LOYALTY_POINTS_EXPIRATION_TASKLET)
+    public Step loyaltyPointsExpirationStep() {
+        return new StepBuilder(LOYALTY_POINTS_EXPIRATION_TASKLET, jobRepository)
+                .tasklet(loyaltyPointsExpirationTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

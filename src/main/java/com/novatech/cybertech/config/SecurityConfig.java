@@ -95,6 +95,8 @@ public class SecurityConfig {
             "/test/upload-image/**",
             "/api/v1/services/product/**",
             "/api/v1/services/discounts/**",
+            // Loyalty rewards catalogue (the points of a user stay behind authentication).
+            "/api/v1/services/loyalty/tiers",
             "/api/v1/services/shipping/**",
             "/api/v1/services/notifications/push/public-key",
             // Public reviews of a product page (GET only exists under this prefix).

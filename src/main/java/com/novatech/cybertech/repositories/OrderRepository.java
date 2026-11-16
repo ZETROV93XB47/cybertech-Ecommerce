@@ -34,6 +34,29 @@ public interface OrderRepository extends CrudBaseRepository<OrderEntity, Long> {
     List<OrderEntity> findByStatusPaidBefore(@Param("status") OrderStatus status, @Param("paidBefore") LocalDateTime paidBefore);
 
     /**
+     * Ids of the {@code SHIPPED} orders handed to the carrier at or before {@code shippedBefore},
+     * for {@code DeliverShippedOrdersTasklet}. A null {@code shippedAt} (shipped before the column
+     * existed) counts as past the delay.
+     */
+    @Query("""
+            SELECT o.id FROM OrderEntity o
+            WHERE  o.status = com.novatech.cybertech.entities.enums.OrderStatus.SHIPPED
+            AND    (o.shippedAt IS NULL OR o.shippedAt <= :shippedBefore)
+            ORDER  BY o.id
+            """)
+    List<Long> findShippedIdsBefore(@Param("shippedBefore") LocalDateTime shippedBefore);
+
+    /** The user's orders in {@code statuses}, newest first (loyalty points still pending). */
+    @Query("""
+            SELECT o FROM OrderEntity o
+            WHERE  o.userEntity.keycloakId = :keycloakId
+            AND    o.status IN :statuses
+            ORDER  BY o.orderDate DESC
+            """)
+    List<OrderEntity> findByKeycloakIdAndStatusIn(@Param("keycloakId") String keycloakId,
+                                                  @Param("statuses") Collection<OrderStatus> statuses);
+
+    /**
      * {@code SELECT ... FOR UPDATE} on the order row — mirrors {@link ProductRepository#lockByUuid}.
      * Used by {@code updateOrder} so two concurrent updates of the same order (double submit) are
      * serialised: the second one waits, then re-reads the payments the first one recorded, instead
