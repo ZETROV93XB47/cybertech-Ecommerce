@@ -460,6 +460,7 @@ CREATE TABLE discount_campaign
     startsAt           DATETIME(6),
     endsAt             DATETIME(6),
     priority           INT,
+    maxUsesPerUser     INT,
     PRIMARY KEY (id),
     INDEX idx_discount_campaign_type (discountType),
     INDEX idx_discount_campaign_enabled (enabled)

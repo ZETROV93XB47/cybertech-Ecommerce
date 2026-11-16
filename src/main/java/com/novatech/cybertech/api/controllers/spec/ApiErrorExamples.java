@@ -9,6 +9,10 @@ public final class ApiErrorExamples {
     public static final String NOT_ENOUGH_STOCK_DESCRIPTION =
             "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the product lines in shortage";
 
+    /** Appended to a 409 description of the endpoints that apply a discount campaign to a new order. */
+    public static final String DISCOUNT_USAGE_LIMIT_DESCRIPTION =
+            "; or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)";
+
     public static final String NOT_ENOUGH_STOCK_EXAMPLE_NAME = "NOT_ENOUGH_STOCK";
 
     public static final String NOT_ENOUGH_STOCK_EXAMPLE = """

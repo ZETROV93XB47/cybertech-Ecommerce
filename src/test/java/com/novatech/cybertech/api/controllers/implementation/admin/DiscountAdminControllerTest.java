@@ -112,7 +112,7 @@ class DiscountAdminControllerTest {
     void create_admin_ok_returns201() throws Exception {
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
         when(discountCampaignAdminService.create(any(DiscountCampaignCreateRequestDto.class)))
                 .thenReturn(sample("SUMMER_FLASH_SALE", true));
 
@@ -132,7 +132,7 @@ class DiscountAdminControllerTest {
     void create_duplicateKey_returns409() throws Exception {
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "BLACK_FRIDAY", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
         when(discountCampaignAdminService.create(any(DiscountCampaignCreateRequestDto.class)))
                 .thenThrow(new DiscountCampaignAlreadyExistsException("A discount campaign 'BLACK_FRIDAY' already exists"));
 
@@ -152,7 +152,7 @@ class DiscountAdminControllerTest {
     void create_nonAdmin_forbidden() throws Exception {
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
 
         mockMvc.perform(post(BASE)
                         .with(jwtUser(KC))
@@ -169,7 +169,24 @@ class DiscountAdminControllerTest {
     void create_blankDiscountKey_400() throws Exception {
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 " ", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
+
+        mockMvc.perform(post(BASE)
+                        .with(jwtAdmin(KC))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content(asJsonString(req)))
+                .andExpect(status().isBadRequest());
+
+        verify(discountCampaignAdminService, never()).create(any());
+    }
+
+    @Test
+    void create_zeroMaxUsesPerUser_400() throws Exception {
+        final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
+                "WELCOME", DiscountCalculationType.PERCENTAGE, true,
+                new BigDecimal("10.00"), null, null, null, null, null, null, 0);
 
         mockMvc.perform(post(BASE)
                         .with(jwtAdmin(KC))
@@ -185,7 +202,7 @@ class DiscountAdminControllerTest {
     @Test
     void update_admin_ok_evictsCacheAndReturnsUpdated() throws Exception {
         final DiscountCampaignUpdateRequestDto patch = new DiscountCampaignUpdateRequestDto(
-                true, null, new BigDecimal("35.00"), null, null, null, null, null, null);
+                true, null, new BigDecimal("35.00"), null, null, null, null, null, null, null);
         when(discountCampaignAdminService.update(eq("BLACK_FRIDAY"), any(DiscountCampaignUpdateRequestDto.class)))
                 .thenReturn(DiscountCampaignResponseDto.builder()
                         .uuid(UUID.randomUUID())
@@ -211,7 +228,7 @@ class DiscountAdminControllerTest {
     @Test
     void update_nonAdmin_forbidden() throws Exception {
         final DiscountCampaignUpdateRequestDto patch = new DiscountCampaignUpdateRequestDto(
-                true, null, null, null, null, null, null, null, null);
+                true, null, null, null, null, null, null, null, null, null);
 
         mockMvc.perform(patch(BASE + "/{discountKey}", "BLACK_FRIDAY")
                         .with(jwtUser(KC))
@@ -226,7 +243,7 @@ class DiscountAdminControllerTest {
     void update_invalidPercentage_400() throws Exception {
         // percentage > 100 should fail @DecimalMax validation
         final DiscountCampaignUpdateRequestDto patch = new DiscountCampaignUpdateRequestDto(
-                null, null, new BigDecimal("150.00"), null, null, null, null, null, null);
+                null, null, new BigDecimal("150.00"), null, null, null, null, null, null, null);
 
         mockMvc.perform(patch(BASE + "/{discountKey}", "BLACK_FRIDAY")
                         .with(jwtAdmin(KC))

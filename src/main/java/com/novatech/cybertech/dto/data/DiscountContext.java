@@ -17,7 +17,8 @@ public record DiscountContext(
         BigDecimal minOrderAmount,
         BigDecimal maxDiscountAmount,
         LocalDateTime startsAt,
-        LocalDateTime endsAt
+        LocalDateTime endsAt,
+        Integer maxUsesPerUser
 ) implements Serializable {
 
     @Serial

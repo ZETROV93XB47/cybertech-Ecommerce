@@ -116,4 +116,21 @@ public interface OrderRepository extends CrudBaseRepository<OrderEntity, Long> {
             WHERE  o.id IN :orderIds
             """)
     List<OrderEntity> hydrateItemsAndProductsByIdIn(@Param("orderIds") Collection<Long> orderIds);
+
+    /**
+     * Orders of one user placed with {@code discountKey} where the discount was actually granted,
+     * excluding {@code releasedStatuses} (canceled / refunded orders give the use back). Orders
+     * placed before the price breakdown existed ({@code discountAmount} null) are counted.
+     */
+    @Query("""
+            SELECT COUNT(o)
+            FROM   OrderEntity o
+            WHERE  o.userEntity.id = :userId
+              AND  o.discountKey = :discountKey
+              AND  (o.discountAmount IS NULL OR o.discountAmount > 0)
+              AND  o.status NOT IN :releasedStatuses
+            """)
+    long countDiscountUses(@Param("userId") Long userId,
+                           @Param("discountKey") String discountKey,
+                           @Param("releasedStatuses") Collection<OrderStatus> releasedStatuses);
 }

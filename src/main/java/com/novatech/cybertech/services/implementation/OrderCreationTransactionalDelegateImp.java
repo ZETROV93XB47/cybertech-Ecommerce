@@ -15,6 +15,7 @@ import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
 import com.novatech.cybertech.exceptions.UserNotFoundException;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderCreationTransactionalDelegate;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
 import com.novatech.cybertech.services.core.StockService;
@@ -48,6 +49,7 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
     private final StockService stockService;
     private final OrderValidator orderValidatorChain;
     private final OrderPriceCalculationService orderPriceCalculationService;
+    private final DiscountCampaignService discountCampaignService;
 
     @Override
     @Transactional
@@ -72,6 +74,9 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
                 cartItems, req.getDiscountKey(), req.getShippingProvider(), req.getShippingType());
 
         final PriceCalculationResultDto priceResult = orderPriceCalculationService.calculate(priceRequest);
+        // One user has one cart and placing an order empties it in this transaction, so two
+        // concurrent placements of the same user cannot both pass this count (see below).
+        discountCampaignService.checkUsageLimit(user, priceResult);
         log.info("Order {}: {} line(s) from cart {}, subtotal {} - discount {} + shipping {} = total {} EUR (discountKey={}, shipping={} {})",
                 orderUuid, cartItems.size(), cart.getUuid(), priceResult.getBaseAmount(), priceResult.getDiscountAmount(),
                 priceResult.getShippingCost(), priceResult.getFinalAmount(), req.getDiscountKey(), req.getShippingProvider(), req.getShippingType());

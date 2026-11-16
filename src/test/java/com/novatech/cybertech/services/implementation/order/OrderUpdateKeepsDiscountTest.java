@@ -125,7 +125,7 @@ class OrderUpdateKeepsDiscountTest {
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);

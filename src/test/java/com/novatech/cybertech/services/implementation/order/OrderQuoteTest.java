@@ -11,6 +11,7 @@ import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.entities.enums.DiscountCalculationType;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
+import com.novatech.cybertech.exceptions.DiscountUsageLimitReachedException;
 import com.novatech.cybertech.exceptions.CartIsEmptyException;
 import com.novatech.cybertech.exceptions.DiscountTypeNotActiveException;
 import com.novatech.cybertech.factory.DiscountStrategyFactory;
@@ -60,6 +61,11 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -104,10 +110,10 @@ class OrderQuoteTest {
                 new ShippingProviderStrategyFactory(Map.of(
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
-        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService);
+        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService);
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, orderCancellationTransactionalDelegate, creationDelegate);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
@@ -191,7 +197,23 @@ class OrderQuoteTest {
         assertThat(quote.isDiscountApplied()).isFalse();
         assertThat(quote.getMinOrderAmount()).isNull();
         assertThat(quote.getTotalAmount()).isEqualByComparingTo("95.00");
-        verifyNoInteractions(discountCampaignService);
+        verify(discountCampaignService, never()).getActiveDiscountContext(anyString());
+    }
+
+    @Test
+    @DisplayName("per-customer limit reached -> DiscountUsageLimitReachedException (409), like placing the order")
+    void usageLimitReached_throws() {
+        cartWith("100.00", 2);
+        blackFriday(null);
+        doThrow(new DiscountUsageLimitReachedException("limit")).when(discountCampaignService).checkUsageLimit(eq(user), any());
+
+        assertThatThrownBy(() -> service.quote(quoteRequest(BLACK_FRIDAY, ShippingType.STANDARD), jwt))
+                .isInstanceOf(DiscountUsageLimitReachedException.class);
+        assertThatThrownBy(() -> creationDelegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequestBuilder()
+                .discountKey(BLACK_FRIDAY).shippingProvider(ShippingProvider.DHL).shippingType(ShippingType.STANDARD).build(), KEYCLOAK_ID))
+                .isInstanceOf(DiscountUsageLimitReachedException.class);
+        verify(stockService, never()).reserveStock(any(), any());
+        verify(orderRepository, never()).save(any());
     }
 
     @Test

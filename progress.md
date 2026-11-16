@@ -1,10 +1,12 @@
 # Progress — Cybertech E-Commerce Backend
 
-_Dernière mise à jour : `updateOrder` garde le prix d'origine des lignes — branche `develop_back`._
+_Dernière mise à jour : limite d'utilisation par client sur les campagnes de remise — branche `develop_back`._
 
 ---
 
 ## 1. SITTREP
+
+**Session du 2026-11-16 — Limite d'utilisation par client sur les campagnes de remise.** Nouvelle colonne `discount_campaign.maxUsesPerUser` (nullable = illimité), réglable à la création et par PATCH admin (`0` lève la limite, `null` ne change rien), exposée par `GET /discounts/active`. Une utilisation = une commande du client avec cette campagne où la remise a été accordée (`discountAmount > 0`), hors `CANCELED` / `REFUNDED` : une annulation ou un remboursement rend l'utilisation. Contrôle au passage de commande et au devis → 409 `DISCOUNT_USAGE_LIMIT_REACHED` (le panier n'est pas vidé). `updateOrder` ne compte pas de nouvelle utilisation. **Migration SQL à passer en prod** : `sql/migrations/2026-11-16-discount-max-uses-per-user.sql`. Tests : `./mvnw test` 2 674 tests, 0 échec (17 ignorés) ; `OrderFlowIT` 18/18 (nouveau scénario : 1 utilisation, devis et commande refusés en 409, rendue à l'annulation). **Côté front** : afficher le 409 au devis (« code déjà utilisé ») et `maxUsesPerUser` sur la liste des promotions ; `npm run gen:api`.
 
 **Session du 2026-11-08 (suite) — `updateOrder` garde le prix payé.** Modifier une commande reprenait le prix catalogue du jour pour toutes les lignes. Une simple correction d'adresse débitait donc un complément si le prix avait monté, ou remboursait la différence s'il avait baissé. Règle du propriétaire, ligne par ligne : quantité inchangée ou diminuée → prix d'origine (une baisse est remboursée au prix payé) ; quantité augmentée → prix du jour sur toute la ligne ; produit ajouté → prix du jour. `OrderPricingUtils.unitPricesForUpdate` sert au calcul du total et aux nouvelles lignes. `./mvnw verify -Pintegration-test` complet (2026-11-08) : 2 655 tests unitaires (17 ignorés) + 131 ITs, 0 échec, seuil JaCoCo 80 % atteint, BUILD SUCCESS.
 
@@ -83,6 +85,8 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 ## 2. Tâches faites / tâches suivantes
 
 ### Faites (cette phase de travail)
+
+- **2026-11-16 — Limite d'utilisation par client sur les campagnes de remise.** `DiscountCampaignEntity.maxUsesPerUser` ; `DiscountContext.maxUsesPerUser` (cache Redis : une entrée mise en cache avant le déploiement n'a pas le champ, donc pas de limite jusqu'à son expiration ou à la prochaine modification de la campagne). `OrderRepository#countDiscountUses(userId, discountKey, releasedStatuses)` (les commandes antérieures au détail du prix, `discountAmount` null, sont comptées). `DiscountCampaignService#checkUsageLimit(user, price)` appelé par `OrderCreationTransactionalDelegateImp` (dans la transaction de création, avant l'enregistrement) et `OrderManagementServiceImp#quote`. Concurrence : un utilisateur n'a qu'un panier, vidé dans la même transaction, donc deux passages simultanés ne peuvent pas tous deux réussir. `DiscountUsageLimitReachedException` → 409 `DISCOUNT_USAGE_LIMIT_REACHED` (`ErrorManagementController`). Une commande `PAYMENT_FAILED` garde l'utilisation tant qu'elle peut être relancée, puis la rend quand `CancelAllPendingOrdersByTimeTasklet` l'annule. Tests : `DiscountCampaignServiceImpTest` (+6), `DiscountCampaignAdminServiceImpTest` (+2), `DiscountAdminControllerTest` (+1, 400 sur `maxUsesPerUser = 0` à la création), `OrderManagementControllerTest` (+1, 409 au devis), `OrderQuoteTest` (+1, devis et commande refusés), `OrderFlowIT` (+1). Docs : `openapi.yaml` (4 schémas, 409 de `/quote` et `/place`, enum `ErrorCode`), `*ApiSpec`, Postman (create / PATCH).
 
 - **2026-11-08 — `updateOrder` : prix d'origine conservé.** `OrderPricingUtils.unitPricesForUpdate(lignes commandées, produits, quantités)` : prix de la ligne (`OrderItemEntity.unitPrice`) si la quantité ne monte pas, sinon prix du jour ; produit nouveau ou ligne sans prix → prix du jour. `OrderManagementServiceImp#updateOrder` l'utilise pour le calcul et pour `mapToOrderItems`. Tests : `OrderPricingUtilsUnitPricesForUpdateTest`, 4 cas « prix changé depuis la commande » dans `OrderUpdateKeepsDiscountTest` (vrai calcul de prix), `OrderFlowIT#updateOrderAfterPriceChangeKeepsThePricePaidUnlessTheQuantityGoesUp`. Doc de l'endpoint (`*ApiSpec`, `openapi.yaml`).
 - **2026-11-08 — Un avis par utilisateur et produit garanti par la base.** `ReviewEntity` : `@UniqueConstraint uk_review_user_product (userId, reviewId)` ; `databaseSchemaInitFile.sql` ; migration `2026-11-08-review-unique-user-product.sql`. `ReviewManagementServiceImp#create` : `saveAndFlush` + `DataIntegrityViolationException` → `ReviewAlreadyExistsException`. Tests : cas de course dans `ReviewManagementServiceImpTest` ; `ReviewableOrderFlowIT` (deux POST simultanés → 201 + 409, un seul avis ; insertion directe refusée par la base). `ProductSearchSortFlowIT` créait plusieurs avis du même auteur sur un produit : un auteur par avis désormais.
@@ -345,6 +349,8 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 ---
 
 ## 3. Remarques
+
+- **Limite par client (2026-11-16)** : (1) ce n'est pas encore un vrai coupon : toutes les campagnes actives restent listées publiquement et applicables par n'importe qui (pas de code secret ni de limite globale `maxRedemptions`). (2) Une commande `RETURNED` garde l'utilisation (seuls `CANCELED` / `REFUNDED` la rendent). (3) Pas d'endpoint « combien d'utilisations me reste-t-il » : le front apprend la limite par le 409 du devis.
 
 - **Prix d'une commande modifiée (2026-11-08)** : augmenter la quantité d'une ligne la repasse entièrement au prix du jour, unités déjà commandées comprises (choix du propriétaire, plus simple qu'un double prix par ligne). Si le prix a baissé, augmenter la quantité fait donc baisser le prix des unités déjà payées : la différence est remboursée. Le prix retenu est celui de la dernière modification, pas forcément celui du jour de la commande (une modification avec hausse de quantité fixe le nouveau prix). Côté front : afficher sur la page de modification que changer une quantité applique le prix actuel à toute la ligne.
 

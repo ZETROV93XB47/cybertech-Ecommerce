@@ -1,5 +1,13 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.entities.UserEntity;
+import com.novatech.cybertech.entities.enums.OrderStatus;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.exceptions.DiscountUsageLimitReachedException;
+import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.verifyNoInteractions;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.entities.DiscountCampaignEntity;
 import com.novatech.cybertech.entities.enums.DiscountCalculationType;
@@ -26,6 +34,9 @@ class DiscountCampaignServiceImpTest {
 
     @Mock
     private DiscountCampaignRepository discountCampaignRepository;
+
+    @Mock
+    private OrderRepository orderRepository;
 
     @InjectMocks
     private DiscountCampaignServiceImp service;
@@ -168,5 +179,72 @@ class DiscountCampaignServiceImpTest {
         assertThat(ctx.percentage()).isEqualByComparingTo("20");
         assertThat(ctx.minOrderAmount()).isEqualByComparingTo("50.00");
         assertThat(ctx.maxDiscountAmount()).isEqualByComparingTo("200.00");
+    }
+
+    // ---- checkUsageLimit ----
+
+    private static final List<OrderStatus> RELEASED = List.of(OrderStatus.CANCELED, OrderStatus.REFUNDED);
+
+    private static UserEntity customer() {
+        return UserEntity.builder().id(42L).uuid(UUID.randomUUID()).build();
+    }
+
+    private static PriceCalculationResultDto pricedWith(final Integer maxUsesPerUser, final String discountAmount) {
+        return PriceCalculationResultDto.builder()
+                .discountKey("WELCOME")
+                .discountAmount(new BigDecimal(discountAmount))
+                .appliedDiscount(DiscountContext.builder().discountKey("WELCOME")
+                        .calculationType(DiscountCalculationType.PERCENTAGE).percentage(BigDecimal.TEN)
+                        .maxUsesPerUser(maxUsesPerUser).build())
+                .build();
+    }
+
+    @Test
+    void checkUsageLimit_noLimit_neverCounts() {
+        service.checkUsageLimit(customer(), pricedWith(null, "10.00"));
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void checkUsageLimit_discountNotGranted_neverCounts() {
+        // Below the campaign minimum: the order does not use the campaign, so the limit does not apply.
+        service.checkUsageLimit(customer(), pricedWith(1, "0.00"));
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void checkUsageLimit_noAppliedDiscount_neverCounts() {
+        service.checkUsageLimit(customer(), PriceCalculationResultDto.builder().discountAmount(BigDecimal.ZERO).build());
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void checkUsageLimit_belowLimit_passes() {
+        final UserEntity user = customer();
+        when(orderRepository.countDiscountUses(42L, "WELCOME", RELEASED)).thenReturn(1L);
+
+        assertThatCode(() -> service.checkUsageLimit(user, pricedWith(2, "10.00"))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void checkUsageLimit_limitReached_throws() {
+        final UserEntity user = customer();
+        when(orderRepository.countDiscountUses(42L, "WELCOME", RELEASED)).thenReturn(2L);
+
+        assertThatThrownBy(() -> service.checkUsageLimit(user, pricedWith(2, "10.00")))
+                .isInstanceOf(DiscountUsageLimitReachedException.class)
+                .hasMessageContaining("WELCOME")
+                .hasMessageContaining("at most 2 time(s)");
+    }
+
+    @Test
+    void activeContext_carriesMaxUsesPerUser() {
+        final DiscountCampaignEntity campaign = enabledPercentageCampaign("WELCOME");
+        campaign.setMaxUsesPerUser(1);
+        when(discountCampaignRepository.findByDiscountKey("WELCOME")).thenReturn(Optional.of(campaign));
+        when(discountCampaignRepository.findByEnabledTrue()).thenReturn(List.of(campaign));
+
+        assertThat(service.getActiveDiscountContext("WELCOME").maxUsesPerUser()).isEqualTo(1);
+        assertThat(service.getAllActiveCampaigns()).singleElement().extracting(DiscountContext::maxUsesPerUser).isEqualTo(1);
     }
 }

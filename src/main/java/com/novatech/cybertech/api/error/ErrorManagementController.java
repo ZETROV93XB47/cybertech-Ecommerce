@@ -337,6 +337,12 @@ public class ErrorManagementController {
         return new ResponseEntity<>(errorResponseDto, DISCOUNT_TYPE_NOT_ACTIVE.getResponseStatus());
     }
 
+    @ExceptionHandler(DiscountUsageLimitReachedException.class)
+    public ResponseEntity<ErrorResponseDto> handleDiscountUsageLimitReachedException(DiscountUsageLimitReachedException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), DISCOUNT_USAGE_LIMIT_REACHED);
+        return new ResponseEntity<>(errorResponseDto, DISCOUNT_USAGE_LIMIT_REACHED.getResponseStatus());
+    }
+
     @ExceptionHandler(DiscountCampaignNotFoundException.class)
     public ResponseEntity<ErrorResponseDto> handleDiscountCampaignNotFoundException(DiscountCampaignNotFoundException exception) {
         final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), DISCOUNT_CAMPAIGN_NOT_FOUND);

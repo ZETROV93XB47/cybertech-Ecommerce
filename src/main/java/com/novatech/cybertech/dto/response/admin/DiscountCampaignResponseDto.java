@@ -22,6 +22,7 @@ public record DiscountCampaignResponseDto(
         BigDecimal maxDiscountAmount,
         LocalDateTime startsAt,
         LocalDateTime endsAt,
-        Integer priority
+        Integer priority,
+        Integer maxUsesPerUser
 ) {
 }

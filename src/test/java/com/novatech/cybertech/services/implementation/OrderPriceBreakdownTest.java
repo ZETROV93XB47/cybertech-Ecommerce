@@ -88,7 +88,7 @@ class OrderPriceBreakdownTest {
         final OrderPriceCalculationServiceImp priceService =
                 new OrderPriceCalculationServiceImp(discountStrategyFactory, discountCampaignService, shippingFactory);
 
-        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService);
+        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService);
         lenient().when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

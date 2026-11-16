@@ -17,6 +17,7 @@ import com.novatech.cybertech.dto.request.order.OrderQuoteRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
 import com.novatech.cybertech.exceptions.CartIsEmptyException;
 import com.novatech.cybertech.exceptions.DiscountTypeNotActiveException;
+import com.novatech.cybertech.exceptions.DiscountUsageLimitReachedException;
 import com.novatech.cybertech.exceptions.NotEnoughStockException;
 import com.novatech.cybertech.api.error.model.StockShortageDto;
 import com.novatech.cybertech.api.error.model.ErrorDetailsDto;
@@ -273,6 +274,21 @@ class OrderManagementControllerTest {
                         .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"EXPIRED_PROMO\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("DISCOUNT_TYPE_NOT_ACTIVE"));
+    }
+
+    @Test
+    void shouldFailQuotingWhenDiscountUsageLimitReachedReturning409() throws Exception {
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class)))
+                .thenThrow(new DiscountUsageLimitReachedException("Discount WELCOME can be used at most 1 time(s) per customer"));
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"WELCOME\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DISCOUNT_USAGE_LIMIT_REACHED"));
     }
 
     @Test

@@ -102,7 +102,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, null,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
 
         final DiscountCampaignResponseDto result = service.create(req);
 
@@ -123,7 +123,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
 
         service.create(req);
 
@@ -139,7 +139,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "BLACK_FRIDAY", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
 
         assertThatThrownBy(() -> service.create(req))
                 .isInstanceOf(DiscountCampaignAlreadyExistsException.class)
@@ -158,7 +158,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, true,
-                new BigDecimal("25.00"), null, null, null, null, null, 90);
+                new BigDecimal("25.00"), null, null, null, null, null, 90, null);
 
         assertThatThrownBy(() -> service.create(req))
                 .isInstanceOf(DiscountCampaignAlreadyExistsException.class)
@@ -173,7 +173,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.FIXED_AMOUNT, true,
-                null, new BigDecimal("10.00"), null, null, null, null, 90);
+                null, new BigDecimal("10.00"), null, null, null, null, 90, null);
 
         assertThatThrownBy(() -> service.create(req))
                 .isInstanceOf(NoStrategyFoundForProcessingTheRequest.class);
@@ -189,7 +189,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.PERCENTAGE, true,
-                null, null, null, null, null, null, 90);
+                null, null, null, null, null, null, 90, null);
 
         assertThatThrownBy(() -> service.create(req))
                 .isInstanceOf(DiscountCampaignMissingRequiredFieldException.class);
@@ -205,7 +205,7 @@ class DiscountCampaignAdminServiceImpTest {
 
         final DiscountCampaignCreateRequestDto req = new DiscountCampaignCreateRequestDto(
                 "SUMMER_FLASH_SALE", DiscountCalculationType.FIXED_AMOUNT, true,
-                null, null, null, null, null, null, 90);
+                null, null, null, null, null, null, 90, null);
 
         assertThatThrownBy(() -> service.create(req))
                 .isInstanceOf(DiscountCampaignMissingRequiredFieldException.class);
@@ -230,7 +230,7 @@ class DiscountCampaignAdminServiceImpTest {
                 /* maxDiscountAmount */ new BigDecimal("100.00"),
                 /* startsAt */ starts,
                 /* endsAt */ null,
-                /* priority */ 75);
+                /* priority */ 75, null);
 
         final DiscountCampaignResponseDto result = service.update("BLACK_FRIDAY", patch);
 
@@ -252,6 +252,42 @@ class DiscountCampaignAdminServiceImpTest {
     }
 
     @Test
+    @DisplayName("create stores maxUsesPerUser and returns it")
+    void createStoresMaxUsesPerUser() {
+        when(discountCampaignRepository.existsByDiscountKey("WELCOME")).thenReturn(false);
+        when(discountStrategyFactory.getStrategy(DiscountCalculationType.PERCENTAGE)).thenReturn(discountStrategy);
+        when(discountCampaignRepository.save(any(DiscountCampaignEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        final DiscountCampaignResponseDto result = service.create(new DiscountCampaignCreateRequestDto(
+                "WELCOME", DiscountCalculationType.PERCENTAGE, true,
+                new BigDecimal("10.00"), null, null, null, null, null, null, 1));
+
+        final ArgumentCaptor<DiscountCampaignEntity> captor = ArgumentCaptor.forClass(DiscountCampaignEntity.class);
+        verify(discountCampaignRepository).save(captor.capture());
+        assertThat(captor.getValue().getMaxUsesPerUser()).isEqualTo(1);
+        assertThat(result.maxUsesPerUser()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("update sets maxUsesPerUser; 0 lifts the limit; null leaves it unchanged")
+    void updateMaxUsesPerUser() {
+        final DiscountCampaignEntity existing = entity("WELCOME", DiscountCalculationType.PERCENTAGE, true);
+        when(discountCampaignRepository.findByDiscountKey("WELCOME")).thenReturn(Optional.of(existing));
+        when(discountCampaignRepository.save(any(DiscountCampaignEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.update("WELCOME", new DiscountCampaignUpdateRequestDto(null, null, null, null, null, null, null, null, null, 3));
+        assertThat(existing.getMaxUsesPerUser()).isEqualTo(3);
+
+        service.update("WELCOME", new DiscountCampaignUpdateRequestDto(null, null, null, null, null, null, null, null, null, null));
+        assertThat(existing.getMaxUsesPerUser()).isEqualTo(3);
+
+        final DiscountCampaignResponseDto lifted = service.update("WELCOME",
+                new DiscountCampaignUpdateRequestDto(null, null, null, null, null, null, null, null, null, 0));
+        assertThat(existing.getMaxUsesPerUser()).isNull();
+        assertThat(lifted.maxUsesPerUser()).isNull();
+    }
+
+    @Test
     @DisplayName("update with all-null fields leaves the entity unchanged but still evicts the cache")
     void updateWithAllNulls() {
         final DiscountCampaignEntity existing = entity("WINTER_SALES", DiscountCalculationType.PERCENTAGE, true);
@@ -259,7 +295,7 @@ class DiscountCampaignAdminServiceImpTest {
         when(discountCampaignRepository.save(any(DiscountCampaignEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         final DiscountCampaignUpdateRequestDto patch = new DiscountCampaignUpdateRequestDto(
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null);
 
         service.update("WINTER_SALES", patch);
 
@@ -281,7 +317,7 @@ class DiscountCampaignAdminServiceImpTest {
         when(discountCampaignRepository.findByDiscountKey("BLACK_FRIDAY")).thenReturn(Optional.of(existing));
 
         final DiscountCampaignUpdateRequestDto patch = new DiscountCampaignUpdateRequestDto(
-                null, DiscountCalculationType.PERCENTAGE, null, null, null, null, null, null, null);
+                null, DiscountCalculationType.PERCENTAGE, null, null, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> service.update("BLACK_FRIDAY", patch))
                 .isInstanceOf(DiscountCampaignMissingRequiredFieldException.class);
@@ -296,7 +332,7 @@ class DiscountCampaignAdminServiceImpTest {
         when(discountCampaignRepository.findByDiscountKey("SPRING_SALES")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update("SPRING_SALES",
-                new DiscountCampaignUpdateRequestDto(true, null, null, null, null, null, null, null, null)))
+                new DiscountCampaignUpdateRequestDto(true, null, null, null, null, null, null, null, null, null)))
                 .isInstanceOf(DiscountCampaignNotFoundException.class);
 
         verify(discountCampaignRepository, never()).save(any());

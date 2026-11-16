@@ -1,5 +1,12 @@
 # Plan
 
+- [x] **Limite d'utilisation par utilisateur sur les campagnes de remise** (2026-11-16, estimé ~1 h 30). `discount_campaign.maxUsesPerUser` (nullable = illimité). Une utilisation = une commande de l'utilisateur avec cette campagne où la remise a été accordée (`discountAmount > 0`), hors `CANCELED` / `REFUNDED` (une annulation ou un remboursement rend l'utilisation). Contrôle au passage de commande et au devis → 409 `DISCOUNT_USAGE_LIMIT_REACHED`. `updateOrder` ne compte pas une nouvelle utilisation.
+  - [x] Entité, DTO admin (create/update/response), `DiscountContext` (exposé par `GET /discounts/active`), migration SQL + `databaseSchemaInitFile.sql`.
+  - [x] Requête de comptage `OrderRepository`, `DiscountCampaignService#checkUsageLimit`, exception + `ErrorCode` + handler.
+  - [x] Appels dans `OrderCreationTransactionalDelegateImp` et `OrderManagementServiceImp#quote`.
+  - [x] Tests unitaires (service, admin, création, devis, controller) ; IT `OrderFlowIT` si possible ; `mvnw test` vert.
+  - [x] OpenAPI, Postman, `progress.md`, commit.
+
 - [x] **`updateOrder` : prix d'origine conservé** (2026-11-08, estimé ~1 h). Décision du propriétaire, ligne par ligne : quantité inchangée ou diminuée → prix d'origine (`OrderItemEntity.unitPrice`) ; quantité augmentée → prix du jour sur toute la ligne ; produit ajouté → prix du jour.
   - [x] Règle dans `OrderPricingUtils`, utilisée par le calcul du total et par les nouvelles lignes de `updateOrder`.
   - [x] Tests unitaires (utils + service) ; IT `OrderFlowIT` (prix changé puis simple changement d'adresse → ni débit ni remboursement) ; `mvnw test` vert.

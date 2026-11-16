@@ -65,6 +65,14 @@ public class DiscountCampaignEntity extends BaseEntity<Long> {
     @Column(name = "priority")
     private Integer priority;
 
+    /**
+     * How many orders one customer may place with this campaign actually applied; {@code null}
+     * means unlimited. An order counts while it is not canceled or refunded — see
+     * {@code DiscountCampaignService#checkUsageLimit}.
+     */
+    @Column(name = "maxUsesPerUser")
+    private Integer maxUsesPerUser;
+
     // URL publique (ou chemin) du visuel de la promotion affiché côté front. Nullable pour ne pas
     // casser les enregistrements existants.
     @Column(name = "promoImageUrl", length = 2048)

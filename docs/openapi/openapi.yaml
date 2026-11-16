@@ -710,7 +710,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponseDto"
         "409":
-          description: The cart is empty (CART_IS_EMPTY)
+          description: "The cart is empty (CART_IS_EMPTY); or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)"
           content:
             application/json:
               schema:
@@ -775,8 +775,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponseDto"
         "409":
-          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the\
-            \ product lines in shortage"
+          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the product lines in shortage; or the customer already used the campaign as many times as its maxUsesPerUser allows (DISCOUNT_USAGE_LIMIT_REACHED)"
           content:
             application/json:
               schema:
@@ -4475,6 +4474,7 @@ components:
           - DISCOUNT_CAMPAIGN_MISSING_REQUIRED_FIELD
           - DISCOUNT_CAMPAIGN_NOT_FOUND
           - DISCOUNT_CAMPAIGN_ALREADY_EXISTS
+          - DISCOUNT_USAGE_LIMIT_REACHED
           - PUSH_SERVICE_NOT_CONFIGURED
           - PUSH_SUBSCRIPTION_CONFLICT
           - INVALID_PUSH_ENDPOINT
@@ -5401,6 +5401,11 @@ components:
         priority:
           type: integer
           format: int32
+        maxUsesPerUser:
+          type: integer
+          format: int32
+          description: "Orders one customer may place with this campaign applied; null = unlimited"
+          minimum: 1
       required:
       - calculationType
       - discountKey
@@ -5438,6 +5443,10 @@ components:
         priority:
           type: integer
           format: int32
+        maxUsesPerUser:
+          type: integer
+          format: int32
+          description: "Orders one customer may place with this campaign applied; null = unlimited"
     UserEventDto:
       type: object
       properties:
@@ -5753,6 +5762,11 @@ components:
         priority:
           type: integer
           format: int32
+        maxUsesPerUser:
+          type: integer
+          format: int32
+          description: "New per-customer limit; 0 lifts it (unlimited), null leaves it unchanged"
+          minimum: 0
     ShippingOptionResponseDto:
       type: object
       properties:
@@ -6048,6 +6062,10 @@ components:
         endsAt:
           type: string
           format: date-time
+        maxUsesPerUser:
+          type: integer
+          format: int32
+          description: "Orders one customer may place with this campaign applied; null = unlimited"
     CartItemRemoveRequestDto:
       type: object
       properties:

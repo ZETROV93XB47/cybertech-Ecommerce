@@ -29,6 +29,7 @@ import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
 import com.novatech.cybertech.services.core.StockService;
 import com.novatech.cybertech.validator.core.OrderValidator;
@@ -83,12 +84,15 @@ class OrderCreationTransactionalDelegateImpTest {
 
     private OrderCreationTransactionalDelegateImp delegate;
 
+    @Mock
+    private DiscountCampaignService discountCampaignService;
+
     private String keycloakId;
 
     @BeforeEach
     void setUp() {
         delegate = new OrderCreationTransactionalDelegateImp(
-                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService);
+                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService);
         keycloakId = "kc-" + UUID.randomUUID();
 
         lenient().when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))

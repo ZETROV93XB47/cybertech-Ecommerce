@@ -84,6 +84,8 @@ public enum ErrorCode {
     DISCOUNT_CAMPAIGN_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL),
     /** Admin tried to create a discount campaign under a key that is already taken. */
     DISCOUNT_CAMPAIGN_ALREADY_EXISTS(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** The customer already used this campaign as many times as its maxUsesPerUser allows. */
+    DISCOUNT_USAGE_LIMIT_REACHED(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
     PUSH_SERVICE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodeType.TECHNICAL),
     PUSH_SUBSCRIPTION_CONFLICT(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
     INVALID_PUSH_ENDPOINT(HttpStatus.BAD_REQUEST, ErrorCodeType.FUNCTIONAL),

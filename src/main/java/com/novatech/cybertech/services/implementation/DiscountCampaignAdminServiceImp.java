@@ -85,6 +85,7 @@ public class DiscountCampaignAdminServiceImp implements DiscountCampaignAdminSer
                 .startsAt(request.startsAt())
                 .endsAt(request.endsAt())
                 .priority(request.priority())
+                .maxUsesPerUser(request.maxUsesPerUser())
                 .build());
 
         log.info("Created discount campaign '{}' (calc={}, enabled={})",
@@ -124,6 +125,10 @@ public class DiscountCampaignAdminServiceImp implements DiscountCampaignAdminSer
         }
         if (request.priority() != null) {
             campaign.setPriority(request.priority());
+        }
+        if (request.maxUsesPerUser() != null) {
+            // null on the PATCH already means "do not change", so 0 is how the admin lifts the limit.
+            campaign.setMaxUsesPerUser(request.maxUsesPerUser() == 0 ? null : request.maxUsesPerUser());
         }
 
         // Validate the MERGED state (not just the patch): a PATCH that only touches minOrderAmount
@@ -210,6 +215,7 @@ public class DiscountCampaignAdminServiceImp implements DiscountCampaignAdminSer
                 .startsAt(entity.getStartsAt())
                 .endsAt(entity.getEndsAt())
                 .priority(entity.getPriority())
+                .maxUsesPerUser(entity.getMaxUsesPerUser())
                 .build();
     }
 }

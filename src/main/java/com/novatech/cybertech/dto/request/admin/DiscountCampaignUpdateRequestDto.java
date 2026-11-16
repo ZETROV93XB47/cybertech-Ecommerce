@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 /**
  * PATCH payload for the admin discount endpoint. Every field is optional —
  * {@code null} means "do not change". Bounds are validated when the field is supplied.
+ * {@code maxUsesPerUser = 0} removes the per-customer limit (back to unlimited).
  */
 public record DiscountCampaignUpdateRequestDto(
         Boolean enabled,
@@ -21,6 +22,7 @@ public record DiscountCampaignUpdateRequestDto(
         @PositiveOrZero BigDecimal maxDiscountAmount,
         LocalDateTime startsAt,
         LocalDateTime endsAt,
-        Integer priority
+        Integer priority,
+        @PositiveOrZero(message = "maxUsesPerUser cannot be negative") Integer maxUsesPerUser
 ) {
 }

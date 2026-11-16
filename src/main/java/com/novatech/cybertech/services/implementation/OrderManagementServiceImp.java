@@ -89,6 +89,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
     private final ApplicationEventPublisher eventPublisher;
     private final IdempotencyKeyServiceGenerator idempotencyKeyService;
     private final OrderPriceCalculationService orderPriceCalculationService;
+    private final DiscountCampaignService discountCampaignService;
     private final OrderCancellationTransactionalDelegate orderCancellationTransactionalDelegate;
     private final OrderCreationTransactionalDelegate orderCreationTransactionalDelegate;
 
@@ -559,6 +560,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
 
         final PriceCalculationResultDto price = orderPriceCalculationService.calculate(
                 OrderPricingUtils.cartPriceRequest(cartItems, req.getDiscountKey(), req.getShippingProvider(), req.getShippingType()));
+        discountCampaignService.checkUsageLimit(user, price);
 
         final DiscountContext terms = price.getAppliedDiscount();
         final boolean discountApplied = terms.calculationType() != DiscountCalculationType.NONE

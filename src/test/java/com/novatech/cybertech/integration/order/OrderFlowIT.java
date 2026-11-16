@@ -447,6 +447,54 @@ class OrderFlowIT {
         Mockito.verify(stripePaymentProcessor, Mockito.never()).refund(any(UUID.class), any(), anyString(), anyString());
     }
 
+    // Per-customer limit: one use of the campaign, refused on quote and placement while the first
+    // order holds it (cart left intact), given back when that order is canceled.
+    @Test
+    void discountLimitedToOneUsePerCustomerIsGivenBackWhenTheOrderIsCanceled() throws Exception {
+        final String promoKey = "IT_ONCE_" + UUID.randomUUID().toString().substring(0, 8);
+        discountCampaignRepository.save(DiscountCampaignEntity.builder()
+                .discountKey(promoKey)
+                .calculationType(DiscountCalculationType.PERCENTAGE)
+                .percentage(new BigDecimal("10.00"))
+                .enabled(true)
+                .maxUsesPerUser(1)
+                .build());
+        final byte[] placeBody = objectMapper.writeValueAsBytes(OrderDtoFixtures.aValidPlaceOrderRequestBuilder().discountKey(promoKey).build());
+
+        addItemToCart(productUuid, 1);
+        final MvcResult first = mockMvc.perform(post("/api/v1/services/management/order/place")
+                        .with(jwtUser(keycloakId)).contentType(MediaType.APPLICATION_JSON).content(placeBody))
+                .andReturn();
+        assertThat(first.getResponse().getStatus()).isEqualTo(201);
+        final OrderResponseDto firstOrder = objectMapper.readValue(first.getResponse().getContentAsByteArray(), OrderResponseDto.class);
+        assertThat(firstOrder.getDiscountAmount()).isPositive();
+
+        addItemToCart(productUuid, 1);
+        mockMvc.perform(post("/api/v1/services/management/order/quote")
+                        .with(jwtUser(keycloakId)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"" + promoKey + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DISCOUNT_USAGE_LIMIT_REACHED"));
+        mockMvc.perform(post("/api/v1/services/management/order/place")
+                        .with(jwtUser(keycloakId)).contentType(MediaType.APPLICATION_JSON).content(placeBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DISCOUNT_USAGE_LIMIT_REACHED"));
+
+        final OrderCancellationRequestDto cancelBody = new OrderCancellationRequestDto();
+        cancelBody.setOrderUuid(firstOrder.getUuid());
+        mockMvc.perform(post("/api/v1/services/management/order/cancel")
+                        .with(jwtUser(keycloakId)).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(cancelBody)))
+                .andExpect(status().isOk());
+
+        // The refused placement rolled back: the cart still holds the line, and the use is free again.
+        final MvcResult second = mockMvc.perform(post("/api/v1/services/management/order/place")
+                        .with(jwtUser(keycloakId)).contentType(MediaType.APPLICATION_JSON).content(placeBody))
+                .andReturn();
+        assertThat(second.getResponse().getStatus()).isEqualTo(201);
+        assertThat(objectMapper.readValue(second.getResponse().getContentAsByteArray(), OrderResponseDto.class).getDiscountAmount()).isPositive();
+    }
+
     // A price change in the catalogue after the order does not move it: an address-only update
     // keeps the lines at the price paid (no complement), raising a quantity reprices that line.
     @Test
