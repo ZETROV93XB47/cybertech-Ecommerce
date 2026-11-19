@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.LoyaltyRedemptionLotEntity;
+import com.novatech.cybertech.repositories.LoyaltyRedemptionLotRepository;
+import static org.assertj.core.api.Assertions.tuple;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
@@ -65,6 +68,7 @@ class LoyaltyServiceImpTest {
     @Mock private LoyaltyTransactionRepository loyaltyTransactionRepository;
     @Mock private LoyaltyTierRepository loyaltyTierRepository;
     @Mock private OrderRepository orderRepository;
+    @Mock private LoyaltyRedemptionLotRepository loyaltyRedemptionLotRepository;
 
     @InjectMocks
     private LoyaltyServiceImp service;
@@ -493,6 +497,14 @@ class LoyaltyServiceImpTest {
             assertThat(movement.getValue().getRemainingPoints()).isNull();
             assertThat(movement.getValue().getOrder()).isSameAs(order);
             assertThat(movement.getValue().getTierKey()).isEqualTo("BRONZE");
+
+            // Where the points came from, so a cancellation gives them back to the same lots.
+            @SuppressWarnings("unchecked")
+            final ArgumentCaptor<List<LoyaltyRedemptionLotEntity>> allocations = ArgumentCaptor.forClass(List.class);
+            verify(loyaltyRedemptionLotRepository).saveAll(allocations.capture());
+            assertThat(allocations.getValue()).extracting(LoyaltyRedemptionLotEntity::getLot, LoyaltyRedemptionLotEntity::getPoints)
+                    .containsExactly(tuple(first, 300), tuple(second, 200));
+            assertThat(allocations.getValue()).allSatisfy(a -> assertThat(a.getRedemption()).isSameAs(movement.getValue()));
         }
 
         @Test
@@ -527,27 +539,61 @@ class LoyaltyServiceImpTest {
     class RestoreRedeemedPoints {
 
         @Test
-        @DisplayName("gives the points back once, as a new lot valid for the validity period")
-        void givesBack() {
+        @DisplayName("gives the points back once, to the lots they came from (original expiry kept); an expired lot gets nothing back")
+        void givesBackToTheOriginalLots() {
             final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(100).build();
             final OrderEntity order = rewardOrder("GOLD", 2_500);
             order.setStatus(OrderStatus.CANCELED);
-            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM)).thenReturn(Optional.of(
-                    LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.REDEEM).points(-2_500).tierKey("GOLD").build()));
+            final LoyaltyTransactionEntity redeem = LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.REDEEM)
+                    .points(-2_500).tierKey("GOLD").build();
+            final LocalDateTime soon = LocalDateTime.now().plusDays(10);
+            final LoyaltyTransactionEntity valid = lot(account, 0, soon);
+            final LoyaltyTransactionEntity alsoValid = lot(account, 100, soon.plusMonths(3));
+            final LoyaltyTransactionEntity expired = lot(account, 0, LocalDateTime.now().minusDays(1));
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM)).thenReturn(Optional.of(redeem));
             when(loyaltyTransactionRepository.existsByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM_CANCELED)).thenReturn(false);
-            final LocalDateTime before = LocalDateTime.now();
+            when(loyaltyRedemptionLotRepository.findByRedemption(redeem)).thenReturn(List.of(
+                    LoyaltyRedemptionLotEntity.builder().redemption(redeem).lot(expired).points(400).build(),
+                    LoyaltyRedemptionLotEntity.builder().redemption(redeem).lot(valid).points(1_000).build(),
+                    LoyaltyRedemptionLotEntity.builder().redemption(redeem).lot(alsoValid).points(1_100).build()));
 
-            assertThat(service.restoreRedeemedPoints(order)).isEqualTo(2_500);
+            assertThat(service.restoreRedeemedPoints(order)).isEqualTo(2_100);
 
-            assertThat(account.getBalance()).isEqualTo(2_600);
+            assertThat(valid.getRemainingPoints()).isEqualTo(1_000);
+            assertThat(valid.getExpiresAt()).isEqualTo(soon);
+            assertThat(alsoValid.getRemainingPoints()).isEqualTo(1_200);
+            assertThat(expired.getRemainingPoints()).isZero();
+            assertThat(account.getBalance()).isEqualTo(2_200);
+            verify(loyaltyTransactionRepository).saveAll(List.of(valid, alsoValid));
             final ArgumentCaptor<LoyaltyTransactionEntity> movement = ArgumentCaptor.forClass(LoyaltyTransactionEntity.class);
             verify(loyaltyTransactionRepository).save(movement.capture());
             assertThat(movement.getValue().getType()).isEqualTo(LoyaltyTransactionType.REDEEM_CANCELED);
-            assertThat(movement.getValue().getPoints()).isEqualTo(2_500);
-            assertThat(movement.getValue().getRemainingPoints()).isEqualTo(2_500);
-            assertThat(movement.getValue().getExpiresAt()).isAfterOrEqualTo(before.plusDays(365));
+            assertThat(movement.getValue().getPoints()).isEqualTo(2_100);
+            assertThat(movement.getValue().getRemainingPoints()).isNull();
+            assertThat(movement.getValue().getExpiresAt()).isNull();
             assertThat(movement.getValue().getTierKey()).isEqualTo("GOLD");
             assertThat(movement.getValue().getOrder()).isSameAs(order);
+        }
+
+        @Test
+        @DisplayName("every lot expired in the meantime: 0 point back, but the order is still marked done")
+        void allLotsExpired() {
+            final LoyaltyAccountEntity account = LoyaltyAccountEntity.builder().user(user).balance(0).build();
+            final OrderEntity order = rewardOrder("BRONZE", 500);
+            final LoyaltyTransactionEntity redeem = LoyaltyTransactionEntity.builder().account(account).type(LoyaltyTransactionType.REDEEM)
+                    .points(-500).tierKey("BRONZE").build();
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM)).thenReturn(Optional.of(redeem));
+            when(loyaltyTransactionRepository.existsByOrder_IdAndType(21L, LoyaltyTransactionType.REDEEM_CANCELED)).thenReturn(false);
+            when(loyaltyRedemptionLotRepository.findByRedemption(redeem)).thenReturn(List.of(LoyaltyRedemptionLotEntity.builder()
+                    .redemption(redeem).lot(lot(account, 0, LocalDateTime.now().minusMinutes(1))).points(500).build()));
+
+            assertThat(service.restoreRedeemedPoints(order)).isZero();
+
+            assertThat(account.getBalance()).isZero();
+            final ArgumentCaptor<LoyaltyTransactionEntity> movement = ArgumentCaptor.forClass(LoyaltyTransactionEntity.class);
+            verify(loyaltyTransactionRepository).save(movement.capture());
+            assertThat(movement.getValue().getType()).isEqualTo(LoyaltyTransactionType.REDEEM_CANCELED);
+            assertThat(movement.getValue().getPoints()).isZero();
         }
 
         @Test

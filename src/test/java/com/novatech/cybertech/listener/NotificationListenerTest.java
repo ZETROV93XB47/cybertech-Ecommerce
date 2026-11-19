@@ -1,5 +1,7 @@
 package com.novatech.cybertech.listener;
 
+import com.novatech.cybertech.events.OrderDeliveredEvent;
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
 import com.novatech.cybertech.dto.data.OrderEventDto;
@@ -92,5 +94,30 @@ class NotificationListenerTest {
         OrderConfirmationPayload payload = (OrderConfirmationPayload) ctx.getPayload();
         assertThat(payload.getOrderUuid()).isEqualTo(dto.getOrderUuid());
         assertThat(payload.getTotalAmount()).isEqualByComparingTo(dto.getTotalAmount());
+    }
+
+    @Test
+    void onDeliveredIsAnnotatedTransactionalEventListenerAfterCommit() throws NoSuchMethodException {
+        Method m = NotificationListener.class.getMethod("on", OrderDeliveredEvent.class);
+        assertThat(m.getAnnotation(TransactionalEventListener.class).phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+    }
+
+    @Test
+    void onDeliveredSendsTheDeliveryConfirmationOnTheUserChannel() {
+        OrderEventDto dto = sampleEventDto();
+
+        listener.on(new OrderDeliveredEvent(dto, 120));
+
+        ArgumentCaptor<NotificationContext> ctxCap = ArgumentCaptor.forClass(NotificationContext.class);
+        verify(retryableDelivery, times(1)).deliver(ctxCap.capture());
+        NotificationContext ctx = ctxCap.getValue();
+        assertThat(ctx.getNotificationType()).isEqualTo(NotificationType.DELIVERY_CONFIRMATION);
+        assertThat(ctx.getSubject()).isEqualTo(NotificationSubject.DELIVERY_CONFIRMATION.getSubject());
+        assertThat(ctx.getTemplatePath()).isEqualTo("email/delivery-confirmation");
+        assertThat(ctx.getCommunicationChanel()).isEqualTo(CommunicationChanel.EMAIL);
+        DeliveryConfirmationPayload payload = (DeliveryConfirmationPayload) ctx.getPayload();
+        assertThat(payload.getOrderUuid()).isEqualTo(dto.getOrderUuid());
+        assertThat(payload.getUserName()).isEqualTo("Jane");
+        assertThat(payload.getLoyaltyPoints()).isEqualTo(120);
     }
 }

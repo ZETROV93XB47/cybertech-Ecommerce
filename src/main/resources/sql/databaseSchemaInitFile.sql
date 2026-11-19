@@ -556,3 +556,22 @@ CREATE TABLE loyaltyTierTable
     CONSTRAINT uk_loyalty_tier_key UNIQUE (tierKey)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- Lots dont une récompense a pris ses points (rendus aux mêmes lots si la commande est annulée)
+CREATE TABLE loyaltyRedemptionLotTable
+(
+    id           BIGINT      NOT NULL AUTO_INCREMENT,
+    uuid         BINARY(16)  NOT NULL UNIQUE,
+    version      BIGINT      NOT NULL,
+    createdAt    DATETIME(6) NOT NULL,
+    updatedAt    DATETIME(6),
+
+    redemptionId BIGINT      NOT NULL,
+    lotId        BIGINT      NOT NULL,
+    points       INT         NOT NULL,
+    PRIMARY KEY (id),
+    INDEX idx_loyalty_redemption_lot_redemption (redemptionId),
+    CONSTRAINT fk_loyalty_redemption_lot_redemption FOREIGN KEY (redemptionId) REFERENCES loyaltyTransactionTable (id),
+    CONSTRAINT fk_loyalty_redemption_lot_lot FOREIGN KEY (lotId) REFERENCES loyaltyTransactionTable (id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;

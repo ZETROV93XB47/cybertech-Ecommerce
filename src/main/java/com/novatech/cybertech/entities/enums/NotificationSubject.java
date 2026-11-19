@@ -13,7 +13,8 @@ public enum NotificationSubject {
     PAYMENT_CONFIRMATION("Paiement confirmé - Cybertech"),
     SHIPPING_CONFIRMATION("Votre commande a été expédiée !"),
     RECOMMENDATION_DIGEST("Nos suggestions pour vous - Cybertech"),
-    STOCK_ALERT("Un produit que vous attendiez est de nouveau disponible - Cybertech");
+    STOCK_ALERT("Un produit que vous attendiez est de nouveau disponible - Cybertech"),
+    DELIVERY_CONFIRMATION("Votre commande a été livrée - Cybertech");
 
     private final String subject;
 }

@@ -78,7 +78,8 @@ public interface LoyaltyService {
 
     /**
      * Gives back the points an order spent on its reward (order canceled, refunded or deleted),
-     * once: a REDEEM_CANCELED movement that is a new lot, valid for the points validity from now.
+     * once, to the lots they were taken from: they keep their original expiry date, and points of
+     * a lot that has expired in the meantime are not given back. Records a REDEEM_CANCELED movement.
      *
      * @return the points given back, 0 when the order spent none or already got them back.
      */

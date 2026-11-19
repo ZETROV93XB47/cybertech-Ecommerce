@@ -550,8 +550,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponseDto"
         "409":
-          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the\
-            \ product lines in shortage"
+          description: "Not enough stock (NOT_ENOUGH_STOCK): details.items lists the product lines in shortage; or, for an order paid with a loyalty reward, a new products subtotal below the reward's minimum (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED): the order is left unchanged"
           content:
             application/json:
               schema:
@@ -2496,7 +2495,7 @@ paths:
       tags:
       - Loyalty
       summary: My points history (paginated)
-      description: "Movements of the connected user's points, as a PagedModel ({content, page}): EARN (delivered order), REDEEM (reward used), REDEEM_CANCELED (points given back), EXPIRE. Pending points are not movements yet: see GET /loyalty/me. Defaults: page=0, size=20, sort=occurredAt,desc."
+      description: "Movements of the connected user's points, as a PagedModel ({content, page}): EARN (delivered order), REDEEM (reward used), REDEEM_CANCELED (points given back to the lots they came from, which keep their expiry date), EXPIRE. Pending points are not movements yet: see GET /loyalty/me. Defaults: page=0, size=20, sort=occurredAt,desc."
       operationId: getMyHistory
       parameters:
       - name: page

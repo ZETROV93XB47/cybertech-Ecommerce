@@ -1,5 +1,7 @@
 package com.novatech.cybertech.listener;
 
+import com.novatech.cybertech.events.OrderDeliveredEvent;
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.dto.data.OrderEventDto;
 import com.novatech.cybertech.dto.data.UserContactDto;
 import com.novatech.cybertech.entities.enums.CommunicationChanel;
@@ -130,5 +132,31 @@ class WebPushNotificationListenerTest {
                 .keycloakId(KEYCLOAK_ID)
                 .email("customer@example.com")
                 .build();
+    }
+
+    @Test
+    void deliveredOrderSendsOnePushPerBrowserWithThePoints() {
+        when(webPushDeliveryService.findActiveSubscriptionUuids(KEYCLOAK_ID)).thenReturn(List.of(FIRST_BROWSER, SECOND_BROWSER));
+        listener.onOrderDelivered(new OrderDeliveredEvent(OrderEventDto.builder()
+                .orderUuid(ORDER_UUID)
+                .orderStatus(OrderStatus.DELIVERED)
+                .userContactDto(userContact())
+                .build(), 249));
+
+        final ArgumentCaptor<com.novatech.cybertech.dto.data.NotificationContext> captor =
+                ArgumentCaptor.forClass(com.novatech.cybertech.dto.data.NotificationContext.class);
+        verify(retryableDelivery, times(2)).deliver(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(context -> {
+            assertThat(context.getNotificationType()).isEqualTo(NotificationType.DELIVERY_CONFIRMATION);
+            assertThat(context.getCommunicationChanel()).isEqualTo(CommunicationChanel.PUSH_NOTIFICATION);
+            final DeliveryConfirmationPayload payload = (DeliveryConfirmationPayload) context.getPayload();
+            assertThat(payload.getOrderUuid()).isEqualTo(ORDER_UUID);
+            assertThat(payload.getLoyaltyPoints()).isEqualTo(249);
+        });
+    }
+
+    @Test
+    void deliveredEventIsHandledAfterCommit() throws NoSuchMethodException {
+        assertAfterCommit("onOrderDelivered", OrderDeliveredEvent.class);
     }
 }

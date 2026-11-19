@@ -1,5 +1,10 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.dto.data.LoyaltyReward;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
+import static org.mockito.Mockito.doThrow;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
@@ -373,5 +378,49 @@ class OrderUpdateKeepsDiscountTest {
         final ArgumentCaptor<Money> charged = ArgumentCaptor.forClass(Money.class);
         verify(paymentService).processPayment(any(), any(), charged.capture(), anyString());
         assertThat(charged.getValue().getAmount()).isEqualByComparingTo("128.00");
+    }
+
+    /** BLACK_FRIDAY order turned into a GOLD reward order: 25 EUR voucher from 100 EUR, frozen on the order. */
+    private OrderEntity paidGoldRewardOrder() {
+        final OrderEntity order = paidBlackFridayOrder(true);
+        order.setDiscountKey("LOYALTY_GOLD");
+        order.setDiscountTerms(DiscountTermsSnapshot.from(DiscountContext.builder().discountKey("LOYALTY_GOLD")
+                .calculationType(DiscountCalculationType.FIXED_AMOUNT).fixedAmount(new BigDecimal("25.00"))
+                .minOrderAmount(new BigDecimal("100.00")).build()));
+        order.setLoyaltyTierKey("GOLD");
+        order.setLoyaltyPointsSpent(2_500);
+        return order;
+    }
+
+    @Test
+    @DisplayName("GOLD reward order: the reward's minimum is checked on the new subtotal; refused -> 409, nothing charged, refunded or changed")
+    void rewardOrderBelowMinimum_refusedBeforeAnyPayment() {
+        final OrderEntity order = paidGoldRewardOrder();
+        doThrow(new LoyaltyRewardMinimumNotReachedException("Reward GOLD needs a products subtotal of at least 100.00, the cart is 0.00"))
+                .when(loyaltyService).checkRewardApplicable(any(), any());
+
+        assertThatThrownBy(() -> service.updateOrder(update(order, 1, ShippingType.STANDARD), jwt))
+                .isInstanceOf(LoyaltyRewardMinimumNotReachedException.class);
+
+        final ArgumentCaptor<LoyaltyReward> reward = ArgumentCaptor.forClass(LoyaltyReward.class);
+        final ArgumentCaptor<PriceCalculationResultDto> price = ArgumentCaptor.forClass(PriceCalculationResultDto.class);
+        verify(loyaltyService).checkRewardApplicable(reward.capture(), price.capture());
+        assertThat(reward.getValue().tierKey()).isEqualTo("GOLD");
+        assertThat(reward.getValue().requiredPoints()).isEqualTo(2_500);
+        assertThat(reward.getValue().terms().minOrderAmount()).isEqualByComparingTo("100.00");
+        assertThat(price.getValue().getBaseAmount()).isEqualByComparingTo("100.00");
+        verify(paymentService, never()).processPayment(any(), any(), any(), anyString());
+        verify(paymentService, never()).refund(any(), any(), any(), anyString());
+        verify(stockService, never()).commitStock(any());
+    }
+
+    @Test
+    @DisplayName("order without loyalty reward: the reward check is never called")
+    void orderWithoutReward_noRewardCheck() {
+        final OrderEntity order = paidBlackFridayOrder(true);
+
+        service.updateOrder(update(order, 2, ShippingType.STANDARD), jwt);
+
+        verify(loyaltyService, never()).checkRewardApplicable(any(), any());
     }
 }

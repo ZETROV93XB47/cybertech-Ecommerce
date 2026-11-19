@@ -20,6 +20,10 @@ public final class ApiErrorExamples {
             "; or not enough available loyalty points for the reward (INSUFFICIENT_LOYALTY_POINTS), or a products subtotal below"
                     + " the reward's minimum (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED)";
 
+    public static final String LOYALTY_REWARD_UPDATE_MIN_DESCRIPTION =
+            "; or, for an order paid with a loyalty reward, a new products subtotal below the reward's minimum"
+                    + " (LOYALTY_REWARD_MIN_ORDER_NOT_REACHED): the order is left unchanged";
+
     public static final String LOYALTY_TIER_NOT_FOUND_DESCRIPTION = "No active loyalty tier has this loyaltyTierKey (LOYALTY_TIER_NOT_FOUND)";
 
     public static final String NOT_ENOUGH_STOCK_EXAMPLE_NAME = "NOT_ENOUGH_STOCK";

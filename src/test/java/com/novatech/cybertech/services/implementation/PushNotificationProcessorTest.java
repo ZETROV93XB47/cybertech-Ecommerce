@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
 import com.novatech.cybertech.dto.data.StockAlertPayload;
@@ -99,5 +100,31 @@ class PushNotificationProcessorTest {
                 .build()))
                 .isInstanceOf(IllegalStateException.class);
         verifyNoInteractions(deliveryService);
+    }
+
+    @Test
+    void sendsDeliveryMessageWithTheLoyaltyPoints() {
+        processor.sendMessage(NotificationContext.<DeliveryConfirmationPayload>builder()
+                .user(UserContactDto.builder().keycloakId(USER_ID).build())
+                .notificationType(NotificationType.DELIVERY_CONFIRMATION)
+                .pushSubscriptionUuid(SUBSCRIPTION_UUID)
+                .payload(DeliveryConfirmationPayload.builder().orderUuid(ORDER_UUID).loyaltyPoints(249).build())
+                .build());
+
+        verify(deliveryService).sendToSubscription(USER_ID, SUBSCRIPTION_UUID, "Commande livrée",
+                "Votre commande a été livrée : 249 points de fidélité sont disponibles.", ORDER_UUID);
+    }
+
+    @Test
+    void sendsPlainDeliveryMessageWithoutPoints() {
+        processor.sendMessage(NotificationContext.<DeliveryConfirmationPayload>builder()
+                .user(UserContactDto.builder().keycloakId(USER_ID).build())
+                .notificationType(NotificationType.DELIVERY_CONFIRMATION)
+                .pushSubscriptionUuid(SUBSCRIPTION_UUID)
+                .payload(DeliveryConfirmationPayload.builder().orderUuid(ORDER_UUID).loyaltyPoints(0).build())
+                .build());
+
+        verify(deliveryService).sendToSubscription(USER_ID, SUBSCRIPTION_UUID, "Commande livrée",
+                "Votre commande a été livrée.", ORDER_UUID);
     }
 }

@@ -342,6 +342,13 @@ public class OrderManagementServiceImp implements OrderManagementService {
         if (frozenTerms == null) {
             order.setDiscountTerms(DiscountTermsSnapshot.from(priceResult.getAppliedDiscount()));
         }
+        // An order paid with a loyalty reward cannot drop below the reward's minimum subtotal: its
+        // points are spent, so the modification is refused (409) rather than silently losing the
+        // discount. Thrown before any payment, so nothing is charged or refunded.
+        if (order.getLoyaltyTierKey() != null) {
+            loyaltyService.checkRewardApplicable(new LoyaltyReward(order.getLoyaltyTierKey(),
+                    order.getLoyaltyPointsSpent() == null ? 0 : order.getLoyaltyPointsSpent(), priceResult.getAppliedDiscount()), priceResult);
+        }
         final Money total = priceResult.asFinalMoney();
 
         // Calcul du montant déjà payé (Paiements - Remboursements)

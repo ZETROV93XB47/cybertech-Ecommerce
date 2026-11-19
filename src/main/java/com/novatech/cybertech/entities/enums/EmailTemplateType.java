@@ -14,7 +14,8 @@ public enum EmailTemplateType {
     PAYMENT_CONFIRMATION(NotificationSubject.PAYMENT_CONFIRMATION, "email/payment-confirmation"),
     SHIPPING_CONFIRMATION(NotificationSubject.SHIPPING_CONFIRMATION, "email/shipping-confirmation"),
     RECOMMENDATION_DIGEST(NotificationSubject.RECOMMENDATION_DIGEST, "email/recommendation-digest"),
-    STOCK_ALERT(NotificationSubject.STOCK_ALERT, "email/stock-alert");
+    STOCK_ALERT(NotificationSubject.STOCK_ALERT, "email/stock-alert"),
+    DELIVERY_CONFIRMATION(NotificationSubject.DELIVERY_CONFIRMATION, "email/delivery-confirmation");
 
     private final NotificationSubject notificationSubject;
     private final String templatePath;

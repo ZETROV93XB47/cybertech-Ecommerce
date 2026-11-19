@@ -1,5 +1,11 @@
 # Plan
 
+- [x] **Fidélité, suite : notification « commande livrée », points rendus dans leurs lots d'origine, minimum de GOLD à la modification** (2026-11-19).
+  - [x] `OrderDeliveredEvent` publié au passage à `DELIVERED` ; e-mail/SMS (`NotificationListener`) + push par navigateur (`WebPushNotificationListener`), avec les points rendus disponibles ; template `delivery-confirmation.html`.
+  - [x] `loyaltyRedemptionLotTable` : lots pris par chaque récompense ; l'annulation rend les points à ces lots (date d'expiration d'origine, rien pour un lot déjà expiré).
+  - [x] `updateOrder` d'une commande payée avec une récompense : 409 `LOYALTY_REWARD_MIN_ORDER_NOT_REACHED` sous le minimum du palier, avant tout paiement.
+  - [x] Migration `2026-11-19-…sql` (passée en local, corrige aussi l'ENUM `notificationType`) ; tests unitaires + `LoyaltyFlowIT` ; docs ; commit.
+
 - [x] **Points de fidélité — session 1 sur 2 : gagner, afficher, expirer** (2026-11-16, estimé ~2 h). Décisions du propriétaire : 1 point par euro payé sur les produits (après remise, hors port, arrondi inférieur) ; points « EN ATTENTE » tant que la commande n'est pas livrée, « DISPONIBLES » à `DELIVERED` ; une commande passe `SHIPPED` → `DELIVERED` 1 h après `shippedAt` (le délai de grâce de 30 min court avant l'expédition, donc pas de conflit) ; 5 paliers de 500 à 10 000 points, récompense différente par palier ; jamais cumulé avec une campagne de remise ; expiration des points ; historique.
   - [x] Passage `SHIPPED` → `DELIVERED` : étape de batch après l'expédition dans le job des commandes, `deliveredAt` sur la commande, délai réglable (`cybertech.shipping.delivery-delay=1h`).
   - [x] Modèle : `loyaltyAccountTable` (solde, `@Version`), `loyaltyTransactionTable` (EARN / REDEEM / EXPIRE..., lots EARN avec `remainingPoints` + `expiresAt`), `loyaltyTierTable` (5 paliers seedés) ; migration SQL + `databaseSchemaInitFile.sql`.

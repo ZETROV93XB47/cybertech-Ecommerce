@@ -1,7 +1,8 @@
 # Browser push notifications
 
 The backend sends Web Push in addition to the existing e-mail/SMS notifications when a payment
-is confirmed or an order is handed to the carrier. A browser must have granted notification
+is confirmed, an order is handed to the carrier, an order is delivered (the body then says how
+many loyalty points became available) or a product the user is waiting for is back in stock. A browser must have granted notification
 permission and registered a service worker before it can receive a push.
 
 Web Push is **not** a favorite communication channel: it only reaches the website, so it is
@@ -21,7 +22,8 @@ failure. HTTP 404/410 from a push service removes the expired subscription.
 
 Generate one VAPID key pair for the deployment (for example with `npx web-push
 generate-vapid-keys`). Keep the private key in an environment variable or deployment secret;
-never commit it.
+never commit it. Locally, put both keys in `.env.local` at the repository root (gitignored, see
+`.env.local.example`): `spring.config.import` loads it at startup.
 Configure:
 
 - `WEB_PUSH_PUBLIC_KEY`: Base64URL public key, returned by the public-key endpoint.

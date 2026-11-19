@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.NotificationRedrivePayload;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
@@ -155,6 +156,9 @@ public class NotificationOutcomeRecorder {
         }
         if (context.getPayload() instanceof OrderConfirmationPayload order) {
             return order.getOrderUuid();
+        }
+        if (context.getPayload() instanceof DeliveryConfirmationPayload delivery) {
+            return delivery.getOrderUuid();
         }
         return null;
     }

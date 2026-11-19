@@ -1,5 +1,10 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.LoyaltyRedemptionLotEntity;
+import com.novatech.cybertech.repositories.LoyaltyRedemptionLotRepository;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
@@ -9,7 +14,6 @@ import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
 import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
 import com.novatech.cybertech.exceptions.LoyaltyRewardNotCombinableException;
 import com.novatech.cybertech.exceptions.LoyaltyTierNotFoundException;
-import java.util.ArrayList;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_REWARD_DISCOUNT_KEY_PREFIX;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT_KEY;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltySummaryResponseDto;
@@ -57,6 +61,7 @@ public class LoyaltyServiceImp implements LoyaltyService {
     private final LoyaltyTransactionRepository loyaltyTransactionRepository;
     private final LoyaltyTierRepository loyaltyTierRepository;
     private final OrderRepository orderRepository;
+    private final LoyaltyRedemptionLotRepository loyaltyRedemptionLotRepository;
 
     @Value("${cybertech.loyalty.points-validity:365d}")
     private Duration pointsValidity;
@@ -214,33 +219,38 @@ public class LoyaltyServiceImp implements LoyaltyService {
         final List<LoyaltyTransactionEntity> lots =
                 loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0);
         int left = cost;
-        final List<LoyaltyTransactionEntity> touched = new ArrayList<>();
+        // Lot -> points taken from it, in spending order: recorded so a cancellation gives them back.
+        final Map<LoyaltyTransactionEntity, Integer> taken = new LinkedHashMap<>();
         for (final LoyaltyTransactionEntity lot : lots) {
             if (left == 0) {
                 break;
             }
-            final int taken = Math.min(left, lot.getRemainingPoints());
-            lot.setRemainingPoints(lot.getRemainingPoints() - taken);
-            touched.add(lot);
-            left -= taken;
+            final int fromLot = Math.min(left, lot.getRemainingPoints());
+            lot.setRemainingPoints(lot.getRemainingPoints() - fromLot);
+            taken.put(lot, fromLot);
+            left -= fromLot;
         }
         if (left > 0) {
             // Balance and lots disagree: refuse rather than spend points that do not exist.
             throw new IllegalStateException("Loyalty account " + account.getId() + " has a balance of " + account.getBalance()
                     + " but only " + (cost - left) + " point(s) in its lots");
         }
-        loyaltyTransactionRepository.saveAll(touched);
+        loyaltyTransactionRepository.saveAll(List.copyOf(taken.keySet()));
         account.setBalance(account.getBalance() - cost);
         loyaltyAccountRepository.save(account);
 
-        loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder()
+        final LoyaltyTransactionEntity redemption = LoyaltyTransactionEntity.builder()
                 .account(account)
                 .type(LoyaltyTransactionType.REDEEM)
                 .points(-cost)
                 .occurredAt(LocalDateTime.now())
                 .order(order)
                 .tierKey(order.getLoyaltyTierKey())
-                .build());
+                .build();
+        loyaltyTransactionRepository.save(redemption);
+        loyaltyRedemptionLotRepository.saveAll(taken.entrySet().stream()
+                .map(entry -> LoyaltyRedemptionLotEntity.builder().redemption(redemption).lot(entry.getKey()).points(entry.getValue()).build())
+                .toList());
         log.info("Loyalty: {} point(s) spent on reward {} for order {} (balance {})", cost, order.getLoyaltyTierKey(), order.getUuid(), account.getBalance());
         return cost;
     }
@@ -255,24 +265,32 @@ public class LoyaltyServiceImp implements LoyaltyService {
         if (redeemed.isEmpty() || loyaltyTransactionRepository.existsByOrder_IdAndType(order.getId(), LoyaltyTransactionType.REDEEM_CANCELED)) {
             return 0;
         }
-        final int points = -redeemed.get().getPoints();
+        // Back to the lots they came from, which keep their expiry date. Points of a lot that has
+        // expired in the meantime are not given back: they would have expired anyway.
+        final LocalDateTime now = LocalDateTime.now();
+        final Map<Boolean, List<LoyaltyRedemptionLotEntity>> byStillValid = loyaltyRedemptionLotRepository
+                .findByRedemption(redeemed.get()).stream()
+                .collect(Collectors.partitioningBy(taken -> taken.getLot().getExpiresAt() != null && taken.getLot().getExpiresAt().isAfter(now)));
+        byStillValid.get(true).forEach(taken -> taken.getLot().setRemainingPoints(taken.getLot().getRemainingPoints() + taken.getPoints()));
+        loyaltyTransactionRepository.saveAll(byStillValid.get(true).stream().map(LoyaltyRedemptionLotEntity::getLot).toList());
+        final int points = byStillValid.get(true).stream().mapToInt(LoyaltyRedemptionLotEntity::getPoints).sum();
+        final int lapsed = byStillValid.get(false).stream().mapToInt(LoyaltyRedemptionLotEntity::getPoints).sum();
+
         final LoyaltyAccountEntity account = redeemed.get().getAccount();
         account.setBalance(account.getBalance() + points);
         loyaltyAccountRepository.save(account);
 
-        final LocalDateTime now = LocalDateTime.now();
+        // History line only (no lot of its own), written even with 0 points: it marks the order done.
         loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder()
                 .account(account)
                 .type(LoyaltyTransactionType.REDEEM_CANCELED)
                 .points(points)
-                .remainingPoints(points)
-                .expiresAt(now.plus(pointsValidity))
                 .occurredAt(now)
                 .order(order)
                 .tierKey(redeemed.get().getTierKey())
                 .build());
-        log.info("Loyalty: {} point(s) of reward {} given back for order {} ({}, balance {})",
-                points, redeemed.get().getTierKey(), order.getUuid(), order.getStatus(), account.getBalance());
+        log.info("Loyalty: {} point(s) of reward {} given back for order {} ({}), {} expired in the meantime (balance {})",
+                points, redeemed.get().getTierKey(), order.getUuid(), order.getStatus(), lapsed, account.getBalance());
         return points;
     }
 

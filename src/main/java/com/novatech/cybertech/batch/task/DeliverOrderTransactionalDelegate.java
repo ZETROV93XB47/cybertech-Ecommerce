@@ -1,5 +1,9 @@
 package com.novatech.cybertech.batch.task;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.novatech.cybertech.events.OrderDeliveredEvent;
+import com.novatech.cybertech.dto.data.OrderEventDto;
+import com.novatech.cybertech.utils.UserContactUtils;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.repositories.OrderRepository;
@@ -24,6 +28,7 @@ public class DeliverOrderTransactionalDelegate {
 
     private final OrderRepository orderRepository;
     private final LoyaltyService loyaltyService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * {@code SHIPPED} → {@code DELIVERED} with {@code deliveredAt}, then the points credit, both
@@ -47,6 +52,14 @@ public class DeliverOrderTransactionalDelegate {
         orderRepository.saveAndFlush(order);
         final int points = loyaltyService.creditDeliveredOrder(order);
         log.info("Order {} delivered, {} loyalty point(s) available", order.getUuid(), points);
+        // E-mail/SMS and Web Push go out after commit (NotificationListener, WebPushNotificationListener).
+        eventPublisher.publishEvent(new OrderDeliveredEvent(OrderEventDto.builder()
+                .orderUuid(order.getUuid())
+                .orderStatus(order.getStatus())
+                .shippingType(order.getShippingType())
+                .shippingProvider(order.getShippingProvider())
+                .userContactDto(UserContactUtils.toUserContact(order.getUserEntity()))
+                .build(), points));
         return true;
     }
 }

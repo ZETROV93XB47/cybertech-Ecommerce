@@ -1,5 +1,7 @@
 package com.novatech.cybertech.listener;
 
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
+import com.novatech.cybertech.events.OrderDeliveredEvent;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
 import com.novatech.cybertech.dto.data.UserContactDto;
@@ -34,6 +36,7 @@ public class WebPushNotificationListener {
 
     private static final String PAYMENT_PUSH_LOG = "Dispatching payment push notification for order {} to {} browser(s)";
     private static final String SHIPPING_PUSH_LOG = "Dispatching shipping push notification for order {} to {} browser(s)";
+    private static final String DELIVERY_PUSH_LOG = "Dispatching delivery push notification for order {} to {} browser(s)";
 
     private final NotificationRetryableDelivery retryableDelivery;
     private final WebPushDeliveryService webPushDeliveryService;
@@ -83,6 +86,30 @@ public class WebPushNotificationListener {
                         .payload(payload)
                         .user(order.getUserContactDto())
                         .notificationType(NotificationType.SHIPPING_CONFIRMATION)
+                        .communicationChanel(CommunicationChanel.PUSH_NOTIFICATION)
+                        .pushSubscriptionUuid(subscriptionUuid)
+                        .build()));
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderDelivered(final OrderDeliveredEvent event) {
+        final var order = event.getOrderEventDto();
+        final List<UUID> subscriptions = activeSubscriptions(order.getUserContactDto());
+        if (subscriptions.isEmpty()) {
+            return;
+        }
+        log.info(DELIVERY_PUSH_LOG, order.getOrderUuid(), subscriptions.size());
+        final DeliveryConfirmationPayload payload = DeliveryConfirmationPayload.builder()
+                .orderUuid(order.getOrderUuid())
+                .userName(order.getUserContactDto().getName())
+                .loyaltyPoints(event.getLoyaltyPoints())
+                .build();
+        subscriptions.forEach(subscriptionUuid -> retryableDelivery.deliver(
+                NotificationContext.<DeliveryConfirmationPayload>builder()
+                        .payload(payload)
+                        .user(order.getUserContactDto())
+                        .notificationType(NotificationType.DELIVERY_CONFIRMATION)
                         .communicationChanel(CommunicationChanel.PUSH_NOTIFICATION)
                         .pushSubscriptionUuid(subscriptionUuid)
                         .build()));

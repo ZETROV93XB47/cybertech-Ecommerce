@@ -1,5 +1,8 @@
 package com.novatech.cybertech.listener;
 
+import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
+import com.novatech.cybertech.events.OrderDeliveredEvent;
+import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.dispatcher.NotificationDispatcher;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
@@ -80,5 +83,28 @@ public class NotificationListener {
                 .build();
 
         retryableDelivery.deliver(notificationContext);
+    }
+
+    /**
+     * Sends the "order delivered" notification on the user's channel once DELIVERED and the
+     * loyalty points credit are committed (DeliverShippedOrdersTasklet), with the points earned.
+     */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final OrderDeliveredEvent orderDeliveredEvent) {
+        final var dto = orderDeliveredEvent.getOrderEventDto();
+        log.info("Received OrderDeliveredEvent for order {}", dto.getOrderUuid());
+        retryableDelivery.deliver(NotificationContext.<DeliveryConfirmationPayload>builder()
+                .payload(DeliveryConfirmationPayload.builder()
+                        .orderUuid(dto.getOrderUuid())
+                        .userName(dto.getUserContactDto().getName())
+                        .loyaltyPoints(orderDeliveredEvent.getLoyaltyPoints())
+                        .build())
+                .subject(NotificationSubject.DELIVERY_CONFIRMATION.getSubject())
+                .user(dto.getUserContactDto())
+                .templatePath(EmailTemplateType.DELIVERY_CONFIRMATION.getTemplatePath())
+                .notificationType(NotificationType.DELIVERY_CONFIRMATION)
+                .communicationChanel(dto.getUserContactDto().getDefaultCommunicationChanel())
+                .build());
     }
 }

@@ -43,11 +43,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
 import static com.novatech.cybertech.fixtures.support.JwtTestUtils.jwtUser;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -202,7 +204,7 @@ class LoyaltyFlowIT {
     }
 
     @Test
-    @DisplayName("reward GOLD: oldest lot spent first, terms frozen on the order; cancel gives the points back once; the order can then be deleted")
+    @DisplayName("reward GOLD: oldest lot spent first, terms frozen on the order; cancel gives the points back once to the same lots; the order can then be deleted")
     void rewardSpentThenGivenBackOnCancel() throws Exception {
         final LoyaltyAccountEntity account = loyaltyAccountRepository.save(LoyaltyAccountEntity.builder().user(user).balance(3_000).build());
         final LocalDateTime soon = LocalDateTime.now().plusMonths(1);
@@ -248,17 +250,24 @@ class LoyaltyFlowIT {
                 .andExpect(jsonPath("$.content[0].tierKey").value("GOLD"))
                 .andExpect(jsonPath("$.content[0].orderUuid").value(order.getUuid().toString()));
 
-        // Canceled: points back once, as a new lot.
+        // Canceled: points back once, to the lots they came from, which keep their expiry date.
         reloaded.setStatus(OrderStatus.CANCELED);
         orderRepository.save(reloaded);
         assertThat(loyaltyService.restoreRedeemedPoints(reloaded)).isEqualTo(2_500);
         assertThat(loyaltyService.restoreRedeemedPoints(reloaded)).isZero();
+        final LoyaltyTransactionEntity olderBack = loyaltyTransactionRepository.findById(older.getId()).orElseThrow();
+        final LoyaltyTransactionEntity newerBack = loyaltyTransactionRepository.findById(newer.getId()).orElseThrow();
+        assertThat(olderBack.getRemainingPoints()).isEqualTo(1_000);
+        assertThat(olderBack.getExpiresAt()).isCloseTo(older.getExpiresAt(), within(1, ChronoUnit.MILLIS));
+        assertThat(newerBack.getRemainingPoints()).isEqualTo(2_000);
+        assertThat(newerBack.getExpiresAt()).isCloseTo(newer.getExpiresAt(), within(1, ChronoUnit.MILLIS));
         mockMvc.perform(get(ME).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
-                .andExpect(jsonPath("$.availablePoints").value(3000));
+                .andExpect(jsonPath("$.availablePoints").value(3000))
+                .andExpect(jsonPath("$.nextExpiringPoints").value(1000));
         mockMvc.perform(get(HISTORY).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
                 .andExpect(jsonPath("$.content[0].type").value("REDEEM_CANCELED"))
                 .andExpect(jsonPath("$.content[0].points").value(2500))
-                .andExpect(jsonPath("$.content[0].remainingPoints").value(2500));
+                .andExpect(jsonPath("$.content[0].remainingPoints").doesNotExist());
 
         // Deleting the order: its movements stay in the history, unlinked (no FK failure).
         loyaltyService.releaseOrder(reloaded);
