@@ -1,5 +1,12 @@
 # Plan
 
+- [x] **Session du 2026-11-28 — Docker Compose au démarrage, TVA (1/2), circuit de retour (1/3)** (estimé ~2 h).
+  - [x] `spring-boot-docker-compose` : démarre la stack locale au lancement en profil `dev` (`application-dev.properties`, `start-only`), désactivé ailleurs ; MySQL ignoré par la détection (garde `spring.datasource.*`) ; montage du script d'init en chemin relatif. Vérifié : démarrage avec stack déjà lancée.
+  - [x] **TVA, session 1 sur 2** (commit `e36610d`, `mvnw test` 2 793 / 0 échec / 17 ignorés, `OrderFlowIT` 19/19, migration passée en local) : taux par catégorie (20 % par défaut), prix catalogue TTC, TVA calculée après remise/récompense, livraison au taux du produit principal, ventilation par taux figée sur la commande ; devis + réponse commande ; migration + backfill ; tests unitaires + `OrderFlowIT`.
+  - [x] **Retours, session 1 sur 3** (`ReturnFlowIT` 7/7, migration `2026-11-28-returns.sql` passée en local, doc `docs/returns.md`) : `ReturnRequest` / `ReturnItem`, demande client (≤ 14 j après livraison), rétractation approuvée d'office, autres motifs approuvés/refusés par l'admin, numéro de suivi retour simulé, batch transit → `RECEIVED` ; migration ; tests + `ReturnFlowIT`.
+  - [x] `mvnw test` vert après chaque étape ; commit. (`progress.md` SITTREP à compléter en début de session suivante)
+  - Suite : TVA 2/2 (factures PDF, avoirs, e-mails HT/TVA) ; retours 2/3 (inspection, remboursement au prorata, fidélité, remise en stock, notifications) ; retours 3/3 (IT complète, Postman, prompt front) ; outbox Stripe.
+
 - [x] **Fidélité, suite : notification « commande livrée », points rendus dans leurs lots d'origine, minimum de GOLD à la modification** (2026-11-19).
   - [x] `OrderDeliveredEvent` publié au passage à `DELIVERED` ; e-mail/SMS (`NotificationListener`) + push par navigateur (`WebPushNotificationListener`), avec les points rendus disponibles ; template `delivery-confirmation.html`.
   - [x] `loyaltyRedemptionLotTable` : lots pris par chaque récompense ; l'annulation rend les points à ces lots (date d'expiration d'origine, rien pour un lot déjà expiré).

@@ -523,4 +523,46 @@ public class ErrorManagementController {
         final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), PRODUCT_ALREADY_IN_STOCK);
         return new ResponseEntity<>(errorResponseDto, PRODUCT_ALREADY_IN_STOCK.getResponseStatus());
     }
+
+    /** Maps {@link ReturnRequestNotFoundException} to HTTP 404: no return request with this UUID for the caller. */
+    @ExceptionHandler(ReturnRequestNotFoundException.class)
+    public ResponseEntity<ErrorResponseDto> handleReturnRequestNotFoundException(ReturnRequestNotFoundException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), RETURN_REQUEST_NOT_FOUND);
+        return new ResponseEntity<>(errorResponseDto, RETURN_REQUEST_NOT_FOUND.getResponseStatus());
+    }
+
+    /** Maps {@link OrderNotReturnableException} to HTTP 409: only a delivered order can be returned. */
+    @ExceptionHandler(OrderNotReturnableException.class)
+    public ResponseEntity<ErrorResponseDto> handleOrderNotReturnableException(OrderNotReturnableException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), ORDER_NOT_RETURNABLE);
+        return new ResponseEntity<>(errorResponseDto, ORDER_NOT_RETURNABLE.getResponseStatus());
+    }
+
+    /** Maps {@link ReturnWindowExpiredException} to HTTP 409: the return window after delivery is over. */
+    @ExceptionHandler(ReturnWindowExpiredException.class)
+    public ResponseEntity<ErrorResponseDto> handleReturnWindowExpiredException(ReturnWindowExpiredException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), RETURN_WINDOW_EXPIRED);
+        return new ResponseEntity<>(errorResponseDto, RETURN_WINDOW_EXPIRED.getResponseStatus());
+    }
+
+    /** Maps {@link ReturnItemNotInOrderException} to HTTP 400: a return line is not a line of the order. */
+    @ExceptionHandler(ReturnItemNotInOrderException.class)
+    public ResponseEntity<ErrorResponseDto> handleReturnItemNotInOrderException(ReturnItemNotInOrderException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), RETURN_ITEM_NOT_IN_ORDER);
+        return new ResponseEntity<>(errorResponseDto, RETURN_ITEM_NOT_IN_ORDER.getResponseStatus());
+    }
+
+    /** Maps {@link ReturnQuantityExceededException} to HTTP 409: more units than are left to return. */
+    @ExceptionHandler(ReturnQuantityExceededException.class)
+    public ResponseEntity<ErrorResponseDto> handleReturnQuantityExceededException(ReturnQuantityExceededException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), RETURN_QUANTITY_EXCEEDED);
+        return new ResponseEntity<>(errorResponseDto, RETURN_QUANTITY_EXCEEDED.getResponseStatus());
+    }
+
+    /** Maps {@link InvalidReturnStatusTransitionException} to HTTP 409: the return is not in a status that allows this action. */
+    @ExceptionHandler(InvalidReturnStatusTransitionException.class)
+    public ResponseEntity<ErrorResponseDto> handleInvalidReturnStatusTransitionException(InvalidReturnStatusTransitionException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INVALID_RETURN_STATUS_TRANSITION);
+        return new ResponseEntity<>(errorResponseDto, INVALID_RETURN_STATUS_TRANSITION.getResponseStatus());
+    }
 }

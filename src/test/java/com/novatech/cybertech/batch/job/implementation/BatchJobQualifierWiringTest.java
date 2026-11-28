@@ -14,6 +14,7 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.GORSE_SYNC_
 import static com.novatech.cybertech.constants.CyberTechAppConstants.KEYCLOAK_OUTBOX_RECONCILIATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURNS_UPDATE_JOB;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -35,6 +36,7 @@ class BatchJobQualifierWiringTest {
         assertJobQualifier(GorseSyncJobImp.class, GORSE_SYNC_JOB);
         assertJobQualifier(RedeliverFailedNotificationsJobImp.class, REDELIVER_FAILED_NOTIFICATIONS_JOB);
         assertJobQualifier(KeycloakOutboxReconciliationJobImp.class, KEYCLOAK_OUTBOX_RECONCILIATION_JOB);
+        assertJobQualifier(ReturnsUpdateJobImp.class, RETURNS_UPDATE_JOB);
     }
 
     private static void assertJobQualifier(final Class<?> jobImp, final String expectedQualifier) {

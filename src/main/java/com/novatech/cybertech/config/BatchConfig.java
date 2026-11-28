@@ -22,6 +22,7 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_POI
 import static com.novatech.cybertech.constants.CyberTechAppConstants.STOCK_ALERT_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURNS_UPDATE_JOB;
 
 @Configuration
 @RequiredArgsConstructor
@@ -38,6 +39,7 @@ public class BatchConfig {
     private static final String STOCK_ALERT_TASKLET = "StockAlertTasklet";
     private static final String DELIVER_SHIPPED_ORDERS_TASKLET = "DeliverShippedOrdersTasklet";
     private static final String LOYALTY_POINTS_EXPIRATION_TASKLET = "LoyaltyPointsExpirationTasklet";
+    private static final String RECEIVE_APPROVED_RETURNS_TASKLET = "ReceiveApprovedReturnsTasklet";
 
     private final JobRepository jobRepository;
     private final PlatformTransactionManager platformTransactionManager;
@@ -54,6 +56,7 @@ public class BatchConfig {
     private final StockAlertTasklet stockAlertTasklet;
     private final DeliverShippedOrdersTasklet deliverShippedOrdersTasklet;
     private final LoyaltyPointsExpirationTasklet loyaltyPointsExpirationTasklet;
+    private final ReceiveApprovedReturnsTasklet receiveApprovedReturnsTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
     private int schedulerPoolSize;
@@ -210,6 +213,21 @@ public class BatchConfig {
     public Step stockAlertStep() {
         return new StepBuilder(STOCK_ALERT_TASKLET, jobRepository)
                 .tasklet(stockAlertTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(RETURNS_UPDATE_JOB)
+    public Job returnsUpdateJob() {
+        return new JobBuilder(RETURNS_UPDATE_JOB, jobRepository)
+                .start(receiveApprovedReturnsStep())
+                .build();
+    }
+
+    @Bean(RECEIVE_APPROVED_RETURNS_TASKLET)
+    public Step receiveApprovedReturnsStep() {
+        return new StepBuilder(RECEIVE_APPROVED_RETURNS_TASKLET, jobRepository)
+                .tasklet(receiveApprovedReturnsTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

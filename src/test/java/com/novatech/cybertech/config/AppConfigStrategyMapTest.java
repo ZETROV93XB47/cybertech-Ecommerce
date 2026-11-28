@@ -68,6 +68,11 @@ class AppConfigStrategyMapTest {
         public DeliveryWindow getDeliveryWindow(final ShippingType shippingType) {
             return new DeliveryWindow(1, 1, null);
         }
+
+        @Override
+        public String createReturnTrackingNumber() {
+            return "RET-TEST";
+        }
     }
 
     @SuppressWarnings("unchecked")

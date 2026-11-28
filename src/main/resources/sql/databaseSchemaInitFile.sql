@@ -580,3 +580,50 @@ CREATE TABLE loyaltyRedemptionLotTable
     CONSTRAINT fk_loyalty_redemption_lot_lot FOREIGN KEY (lotId) REFERENCES loyaltyTransactionTable (id)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- Retours produit (session 1) : demandes de retour et leurs lignes (voir docs/returns.md)
+CREATE TABLE returnRequestTable
+(
+    id                   BIGINT        NOT NULL AUTO_INCREMENT,
+    uuid                 BINARY(16)    NOT NULL UNIQUE,
+    version              BIGINT        NOT NULL,
+    createdAt            DATETIME(6)   NOT NULL,
+    updatedAt            DATETIME(6),
+
+    orderId              BIGINT        NOT NULL,
+    userId               BIGINT        NOT NULL,
+    status               VARCHAR(30)   NOT NULL,
+    reason               VARCHAR(30)   NOT NULL,
+    comment              VARCHAR(1000),
+    returnTrackingNumber VARCHAR(40),
+    carrier              VARCHAR(20)   NOT NULL,
+    requestedAt          DATETIME(6)   NOT NULL,
+    approvedAt           DATETIME(6),
+    rejectedAt           DATETIME(6),
+    rejectionReason      VARCHAR(500),
+    receivedAt           DATETIME(6),
+    PRIMARY KEY (id),
+    CONSTRAINT uk_return_request_tracking_number UNIQUE (returnTrackingNumber),
+    INDEX idx_return_request_status_approved (status, approvedAt),
+    INDEX idx_return_request_user_requested (userId, requestedAt),
+    CONSTRAINT fk_return_request_order FOREIGN KEY (orderId) REFERENCES orderTable (id) ON DELETE CASCADE,
+    CONSTRAINT fk_return_request_user FOREIGN KEY (userId) REFERENCES userTable (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE returnItemTable
+(
+    id              BIGINT      NOT NULL AUTO_INCREMENT,
+    uuid            BINARY(16)  NOT NULL UNIQUE,
+    version         BIGINT      NOT NULL,
+    createdAt       DATETIME(6) NOT NULL,
+    updatedAt       DATETIME(6),
+
+    returnRequestId BIGINT      NOT NULL,
+    orderItemId     BIGINT      NOT NULL,
+    quantity        INT         NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_return_item_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE CASCADE,
+    CONSTRAINT fk_return_item_order_item FOREIGN KEY (orderItemId) REFERENCES orderItemTable (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;

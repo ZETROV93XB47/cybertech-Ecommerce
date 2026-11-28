@@ -12,4 +12,7 @@ public interface ShippingProviderService {
 
     /** Indicative delivery time of this carrier for {@code shippingType} (1 to 3 business days). */
     DeliveryWindow getDeliveryWindow(ShippingType shippingType);
+
+    /** Issues a (simulated) return label of this carrier: its tracking number. */
+    String createReturnTrackingNumber();
 }

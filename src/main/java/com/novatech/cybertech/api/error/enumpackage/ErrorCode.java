@@ -96,7 +96,19 @@ public enum ErrorCode {
     /** Unsubscribe called with a subscription UUID that does not exist (or was already replaced). */
     PUSH_SUBSCRIPTION_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL),
     /** Unsubscribe called on a subscription registered by another account. */
-    PUSH_SUBSCRIPTION_NOT_OWNED(HttpStatus.FORBIDDEN, ErrorCodeType.FUNCTIONAL);
+    PUSH_SUBSCRIPTION_NOT_OWNED(HttpStatus.FORBIDDEN, ErrorCodeType.FUNCTIONAL),
+    /** No return request with this UUID (or not one of the caller's). */
+    RETURN_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL),
+    /** Only a DELIVERED order can be returned. */
+    ORDER_NOT_RETURNABLE(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** The return window (cybertech.returns.window after delivery) is over. */
+    RETURN_WINDOW_EXPIRED(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** A return line references an order line of another order (or none). */
+    RETURN_ITEM_NOT_IN_ORDER(HttpStatus.BAD_REQUEST, ErrorCodeType.FUNCTIONAL),
+    /** More units than ordered minus those already in the order's other non-rejected returns. */
+    RETURN_QUANTITY_EXCEEDED(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** The return's current status does not allow this action (approve / reject a non-REQUESTED return). */
+    INVALID_RETURN_STATUS_TRANSITION(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL);
 
     private final HttpStatus responseStatus;
     private final ErrorCodeType errorCodeType;

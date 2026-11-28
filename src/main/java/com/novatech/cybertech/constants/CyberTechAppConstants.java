@@ -34,6 +34,8 @@ public class CyberTechAppConstants {
     public static final String DISCOUNT_PUBLIC_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/discounts";
     public static final String SHIPPING_PUBLIC_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/shipping";
     public static final String PUSH_NOTIFICATION_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/notifications/push";
+    public static final String RETURN_REQUEST_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/returns";
+    public static final String RETURN_REQUEST_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/returns";
 
     /**
      * Reserved {@code discountKey} meaning "no discount applied" — the only campaign
@@ -70,6 +72,8 @@ public class CyberTechAppConstants {
     public static final String RECOMMENDATION_DIGEST_JOB = "RECOMMENDATION_DIGEST_JOB";
     public static final String STOCK_ALERT_JOB = "STOCK_ALERT_JOB";
     public static final String LOYALTY_POINTS_EXPIRATION_JOB = "LOYALTY_POINTS_EXPIRATION_JOB";
+    /** Simulated return transit: APPROVED returns become RECEIVED (ReceiveApprovedReturnsTasklet). */
+    public static final String RETURNS_UPDATE_JOB = "RETURNS_UPDATE_JOB";
     /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
     public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";
@@ -102,6 +106,8 @@ public class CyberTechAppConstants {
     public static final int DEFAULT_PAGE_SIZE_WISHLIST = 20;
     public static final int DEFAULT_PAGE_SIZE_STOCK_ALERT = 20;
     public static final int DEFAULT_PAGE_SIZE_LOYALTY_HISTORY = 20;
+    public static final int DEFAULT_PAGE_SIZE_RETURNS = 20;
+    public static final String RETURNS_DEFAULT_SORT_FIELD = "requestedAt";
     public static final int DEFAULT_PAGE_SIZE_BEST_SELLERS = 15;
     // Default page size of GET /review/product/{productUuid} (public reviews of a product page).
     public static final int DEFAULT_PAGE_SIZE_PRODUCT_REVIEWS = 10;

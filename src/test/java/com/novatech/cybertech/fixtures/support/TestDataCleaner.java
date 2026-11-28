@@ -21,6 +21,8 @@ public class TestDataCleaner {
 
     private static final List<String> TABLES = List.of(
             "paymentTable",
+            "returnItemTable",
+            "returnRequestTable",
             "orderItemTable",
             "stockTable",
             "cartItemTable",

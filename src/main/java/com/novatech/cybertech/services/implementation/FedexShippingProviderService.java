@@ -5,6 +5,7 @@ import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.valueObjects.DeliveryWindow;
 import com.novatech.cybertech.services.core.ShippingProviderService;
+import com.novatech.cybertech.utils.ReturnTrackingNumberUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -41,5 +42,10 @@ public class FedexShippingProviderService implements ShippingProviderService {
             case EXPRESS -> new DeliveryWindow(1, 1, EXPRESS_CUTOFF_TIME);
             case STANDARD -> new DeliveryWindow(1, 2, null);
         };
+    }
+
+    @Override
+    public String createReturnTrackingNumber() {
+        return ReturnTrackingNumberUtils.generate(ShippingProvider.FEDEX);
     }
 }
