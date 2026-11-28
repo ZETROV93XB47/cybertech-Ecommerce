@@ -73,6 +73,8 @@ public interface ProductCategorySchemaAdminApiSpec {
                     payload. The schema is compiled before saving — a malformed schema is rejected
                     with 400 and nothing is persisted. Once saved, `ProductValidationService`
                     validates every product create/update against it immediately — no redeploy.
+                    Optional `vatRate` (percent, 0 to 100, 2 decimals, default 20.00): VAT rate of the
+                    category's products; out of range → 400.
                     """,
             security = @SecurityRequirement(name = "keycloak"),
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -96,7 +98,8 @@ public interface ProductCategorySchemaAdminApiSpec {
 
     @Operation(
             summary = "Update a product category schema (Admin)",
-            description = "Patches label/jsonSchema/active. Only supplied fields are updated. A new jsonSchema is re-compiled before saving.",
+            description = "Patches label/jsonSchema/active/vatRate. Only supplied fields are updated. A new jsonSchema is re-compiled before saving. "
+                    + "A new vatRate (0 to 100, 2 decimals, else 400) applies to orders placed from now on; existing orders keep their rate.",
             security = @SecurityRequirement(name = "keycloak"),
             parameters = @Parameter(name = "categoryKey", description = "The category key to update", required = true),
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(

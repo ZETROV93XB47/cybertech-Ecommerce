@@ -8,12 +8,14 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
+import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_VAT_RATE;
+
 /**
  * Seeds the product category schemas the demo catalog needs: the two that previously lived as
  * hardcoded Java records ({@code ComputerAttributes}, {@code MonitorAttributes}), so demo data /
  * {@code DataGenerator} keep working out of the box, and DESKTOP, SMARTPHONE and SMARTWATCH for the
  * scraped LDLC catalog. Mirrors {@link DiscountCampaignInitializer}'s
- * find-or-create-on-startup shape.
+ * find-or-create-on-startup shape. Every seeded category is at the standard VAT rate (20 %).
  */
 @Slf4j
 @Component
@@ -174,6 +176,7 @@ public class ProductCategorySchemaInitializer implements ApplicationRunner {
                 .label(label)
                 .jsonSchema(jsonSchema)
                 .active(true)
+                .vatRate(DEFAULT_VAT_RATE)
                 .build());
         log.info("Seeded missing product category schema for {}", categoryKey);
     }

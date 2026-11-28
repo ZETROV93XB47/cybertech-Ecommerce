@@ -26,6 +26,14 @@ public class OrderItemEntity extends BaseEntity<Long> {
     @Column(name = "subtotal", precision = 10, scale = 2, nullable = false)
     private BigDecimal subtotal;
 
+    /**
+     * VAT rate (percent) the line was sold at — its product category's rate when the line got its
+     * {@link #unitPrice}, frozen so a later rate change never rewrites the order. Null only on rows
+     * written before VAT existed and not backfilled (see {@code sql/migrations/2026-11-28-vat.sql}).
+     */
+    @Column(name = "vatRate", precision = 5, scale = 2)
+    private BigDecimal vatRate;
+
     @ManyToOne(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
     @JoinColumn(name = "orderId", nullable = false)
     private OrderEntity orderEntity;

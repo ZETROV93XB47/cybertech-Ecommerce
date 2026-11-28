@@ -18,7 +18,9 @@ import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.dto.request.order.OrderQuoteRequestDto;
+import com.novatech.cybertech.dto.response.order.OrderItemResponseDto;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.exceptions.CartIsEmptyException;
 import com.novatech.cybertech.exceptions.DiscountTypeNotActiveException;
 import com.novatech.cybertech.exceptions.DiscountUsageLimitReachedException;
@@ -234,6 +236,45 @@ class OrderManagementControllerTest {
         verify(orderService).quote(reqCaptor.capture(), jwtCaptor.capture());
         assertThat(reqCaptor.getValue().getDiscountKey()).isEqualTo("NO_DISCOUNT");
         assertThat(jwtCaptor.getValue().getSubject()).isEqualTo(KEYCLOAK_ID);
+    }
+
+    @Test
+    void shouldExposeQuoteVatInJson() throws Exception {
+        // Contract read by the front: VAT fields of the quote, numbers with their 2 decimals.
+        OrderQuoteResponseDto quote = OrderQuoteResponseDto.builder()
+                .subtotalAmount(new BigDecimal("150.00"))
+                .discountKey("BLACK_FRIDAY")
+                .discountCalculationType(DiscountCalculationType.PERCENTAGE)
+                .discountAmount(new BigDecimal("10.00"))
+                .discountApplied(true)
+                .shippingCost(new BigDecimal("15.00"))
+                .totalAmount(new BigDecimal("155.00"))
+                .totalExclTax(new BigDecimal("134.52"))
+                .totalVat(new BigDecimal("20.48"))
+                .vatBreakdown(List.of(
+                        new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("90.28"), new BigDecimal("18.05"), new BigDecimal("108.33")),
+                        new VatBreakdownDto(new BigDecimal("5.50"), new BigDecimal("44.24"), new BigDecimal("2.43"), new BigDecimal("46.67"))))
+                .currency("EUR")
+                .build();
+        when(orderService.quote(any(OrderQuoteRequestDto.class), any(Jwt.class))).thenReturn(quote);
+
+        mockMvc.perform(post(QUOTE)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .with(csrf())
+                        .contentType(APPLICATION_JSON)
+                        .accept(APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"BLACK_FRIDAY\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"subtotalAmount":150.00,"discountKey":"BLACK_FRIDAY","discountCalculationType":"PERCENTAGE",
+                         "discountAmount":10.00,"discountApplied":true,"minOrderAmount":null,"shippingCost":15.00,"totalAmount":155.00,
+                         "totalExclTax":134.52,"totalVat":20.48,
+                         "vatBreakdown":[
+                           {"rate":20.00,"taxableAmount":90.28,"vatAmount":18.05,"amountInclTax":108.33},
+                           {"rate":5.50,"taxableAmount":44.24,"vatAmount":2.43,"amountInclTax":46.67}],
+                         "currency":"EUR","loyaltyTierKey":null,"loyaltyPointsCost":null}
+                        """, STRICT))
+                .andExpect(jsonPath("$.vatBreakdown[1].rate").value(5.50));
     }
 
     @Test
@@ -645,6 +686,37 @@ class OrderManagementControllerTest {
                 .andExpect(jsonPath("$.shippingProvider").value("DHL"))
                 .andExpect(jsonPath("$.shippingCost").value(25.00))
                 .andExpect(jsonPath("$.totalAmount").value(195.00));
+    }
+
+    @Test
+    void shouldExposeOrderVatInJson() throws Exception {
+        // Contract read by the front (validated with Zod): VAT totals, breakdown and per-line rate.
+        UUID orderUuid = UUID.randomUUID();
+        OrderResponseDto response = OrderDtoFixtures.aSampleOrderResponseBuilder()
+                .uuid(orderUuid)
+                .totalAmount(new BigDecimal("96.00"))
+                .totalExclTax(new BigDecimal("80.00"))
+                .totalVat(new BigDecimal("16.00"))
+                .vatBreakdown(List.of(new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("80.00"),
+                        new BigDecimal("16.00"), new BigDecimal("96.00"))))
+                .orderItems(List.of(OrderItemResponseDto.builder()
+                        .productUuid(UUID.randomUUID()).quantity(2).unitPrice(new BigDecimal("40.00"))
+                        .lineItemTotalPrice(new BigDecimal("80.00")).vatRate(new BigDecimal("20.00")).build()))
+                .build();
+        when(orderService.getByUUID(eq(orderUuid), eq(KEYCLOAK_ID))).thenReturn(response);
+
+        mockMvc.perform(get(GET_BY_UUID, orderUuid)
+                        .with(jwtUser(KEYCLOAK_ID))
+                        .accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(content().json(asJsonString(response), STRICT))
+                .andExpect(content().json("""
+                        {"totalExclTax":80.00,"totalVat":16.00,
+                         "vatBreakdown":[{"rate":20.00,"taxableAmount":80.00,"vatAmount":16.00,"amountInclTax":96.00}],
+                         "orderItems":[{"vatRate":20.00}]}
+                        """))
+                .andExpect(jsonPath("$.vatBreakdown.length()").value(1))
+                .andExpect(jsonPath("$.orderItems[0].vatRate").value(20.00));
     }
 
     @Test

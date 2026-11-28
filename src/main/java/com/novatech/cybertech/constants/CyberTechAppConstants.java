@@ -1,5 +1,7 @@
 package com.novatech.cybertech.constants;
 
+import java.math.BigDecimal;
+
 public class CyberTechAppConstants {
 
     public static final String API_BASE_PATH = "/api/v1";
@@ -41,6 +43,14 @@ public class CyberTechAppConstants {
      * campaign via {@code DiscountCampaignAdminService#create} — no code change/redeploy needed.
      */
     public static final String NO_DISCOUNT_KEY = "NO_DISCOUNT";
+
+    /**
+     * VAT rate (percent) of a product category when none is set: the French standard rate. Also
+     * the SQL default of {@code productCategorySchemaTable.vatRate} ({@link #DEFAULT_VAT_RATE_SQL}).
+     */
+    public static final BigDecimal DEFAULT_VAT_RATE = new BigDecimal("20.00");
+    /** {@link #DEFAULT_VAT_RATE} as the compile-time constant a {@code @ColumnDefault} needs. */
+    public static final String DEFAULT_VAT_RATE_SQL = "20.00";
 
     public static final String PRODUCT_CATEGORY_SCHEMA_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/product-category-schemas";
     public static final String PRODUCT_CATEGORY_SCHEMA_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/product-category-schemas";

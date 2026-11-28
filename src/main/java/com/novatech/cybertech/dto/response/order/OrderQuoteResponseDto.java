@@ -8,6 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Price an order placed now from the caller's cart would have, with the same breakdown as
@@ -42,6 +43,15 @@ public class OrderQuoteResponseDto {
 
     @Schema(description = "max(0, subtotalAmount - discountAmount) + shippingCost — what placing the order now would charge.")
     private BigDecimal totalAmount;
+
+    @Schema(description = "totalAmount excluding VAT (prices are VAT-inclusive).", example = "80.00")
+    private BigDecimal totalExclTax;
+
+    @Schema(description = "VAT included in totalAmount: totalAmount = totalExclTax + totalVat.", example = "16.00")
+    private BigDecimal totalVat;
+
+    @Schema(description = "VAT per rate, highest rate first; amountInclTax sums to totalAmount. Empty when nothing is paid.")
+    private List<VatBreakdownDto> vatBreakdown;
 
     @Schema(description = "ISO 4217 code of every amount.", example = "EUR")
     private String currency;

@@ -16,6 +16,7 @@ import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.exceptions.CartIsEmptyException;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_VAT_RATE;
 
 /**
  * Order pricing helpers shared by order creation, {@code updateOrder} and the order quote, so a
@@ -53,16 +56,20 @@ public final class OrderPricingUtils {
     }
 
     /**
-     * Price request for the given cart lines at the products' CURRENT prices — the cart itself
-     * carries no frozen price (see {@code CartItemEntity}).
+     * Price request for the given cart lines at the products' CURRENT prices and VAT rates — the
+     * cart itself carries no frozen price (see {@code CartItemEntity}).
+     *
+     * @param vatRates current VAT rate per category key ({@code VatRateService#currentRates}).
      */
-    public static PriceCalculationRequestDto cartPriceRequest(final List<CartItemEntity> cartItems, final String discountKey,
+    public static PriceCalculationRequestDto cartPriceRequest(final List<CartItemEntity> cartItems, final Map<String, BigDecimal> vatRates,
+                                                              final String discountKey,
                                                               final ShippingProvider shippingProvider, final ShippingType shippingType) {
         final List<OrderItemPriceDto> items = cartItems.stream()
                 .map(item -> OrderItemPriceDto.builder()
                         .productUuid(item.getProductEntity().getUuid())
                         .unitPrice(item.getProductEntity().getPrice())
                         .quantity(item.getQuantity())
+                        .vatRate(vatRateOf(vatRates, item.getProductEntity()))
                         .build())
                 .toList();
         return PriceCalculationRequestDto.builder()
@@ -92,24 +99,58 @@ public final class OrderPricingUtils {
     public static Map<UUID, BigDecimal> unitPricesForUpdate(final Collection<OrderItemEntity> orderedLines,
                                                             final List<ProductEntity> products,
                                                             final Map<UUID, Integer> newQuantities) {
-        final Map<UUID, OrderItemEntity> orderedByProduct = orderedLines.stream()
-                .filter(line -> line.getProductEntity() != null)
-                .collect(Collectors.toMap(line -> line.getProductEntity().getUuid(), Function.identity(), (first, second) -> first));
+        final Map<UUID, OrderItemEntity> orderedByProduct = orderedByProduct(orderedLines);
         return products.stream().collect(Collectors.toMap(ProductEntity::getUuid, product -> {
             final OrderItemEntity ordered = orderedByProduct.get(product.getUuid());
-            final Integer newQuantity = newQuantities.get(product.getUuid());
-            final boolean keepsOrderedPrice = ordered != null
-                    && ordered.getUnitPrice() != null
-                    && ordered.getQuantity() != null
-                    && newQuantity != null
-                    && newQuantity <= ordered.getQuantity();
-            return keepsOrderedPrice ? ordered.getUnitPrice() : Objects.requireNonNull(product.getPrice());
+            return keepsOrderedPrice(ordered, newQuantities.get(product.getUuid()))
+                    ? ordered.getUnitPrice() : Objects.requireNonNull(product.getPrice());
         }));
     }
 
     /**
-     * Copy the price breakdown onto the order. Leaves {@code discountKey} and the discount terms
-     * snapshot untouched: they are set once, when the order is placed.
+     * VAT rate of each line of a modified order ({@code updateOrder}), per product — the same rule
+     * as {@link #unitPricesForUpdate}: a line that keeps its ordered price keeps the rate frozen on
+     * it; a repriced or new line (or a line without a stored rate) takes its category's current rate.
+     *
+     * @param currentRates current VAT rate per category key ({@code VatRateService#currentRates}).
+     * @return the VAT rate (percent) per product UUID, never null.
+     */
+    public static Map<UUID, BigDecimal> vatRatesForUpdate(final Collection<OrderItemEntity> orderedLines,
+                                                          final List<ProductEntity> products,
+                                                          final Map<UUID, Integer> newQuantities,
+                                                          final Map<String, BigDecimal> currentRates) {
+        final Map<UUID, OrderItemEntity> orderedByProduct = orderedByProduct(orderedLines);
+        return products.stream().collect(Collectors.toMap(ProductEntity::getUuid, product -> {
+            final OrderItemEntity ordered = orderedByProduct.get(product.getUuid());
+            return keepsOrderedPrice(ordered, newQuantities.get(product.getUuid())) && ordered.getVatRate() != null
+                    ? ordered.getVatRate() : vatRateOf(currentRates, product);
+        }));
+    }
+
+    /** Current VAT rate of {@code product}'s category; {@link com.novatech.cybertech.constants.CyberTechAppConstants#DEFAULT_VAT_RATE} when it has none. */
+    public static BigDecimal vatRateOf(final Map<String, BigDecimal> vatRates, final ProductEntity product) {
+        final BigDecimal rate = product.getCategory() == null ? null : vatRates.get(product.getCategory());
+        return rate != null ? rate : DEFAULT_VAT_RATE;
+    }
+
+    private static Map<UUID, OrderItemEntity> orderedByProduct(final Collection<OrderItemEntity> orderedLines) {
+        return orderedLines.stream()
+                .filter(line -> line.getProductEntity() != null)
+                .collect(Collectors.toMap(line -> line.getProductEntity().getUuid(), Function.identity(), (first, second) -> first));
+    }
+
+    /** Quantity unchanged or lower on a line with a stored price: the line keeps what it was ordered at. */
+    private static boolean keepsOrderedPrice(final OrderItemEntity ordered, final Integer newQuantity) {
+        return ordered != null
+                && ordered.getUnitPrice() != null
+                && ordered.getQuantity() != null
+                && newQuantity != null
+                && newQuantity <= ordered.getQuantity();
+    }
+
+    /**
+     * Copy the price breakdown and its VAT onto the order. Leaves {@code discountKey} and the
+     * discount terms snapshot untouched: they are set once, when the order is placed.
      *
      * @param order  the order to update.
      * @param result the price computed for the order's current lines and shipping options.
@@ -119,6 +160,9 @@ public final class OrderPricingUtils {
         order.setSubtotalAmount(result.getBaseAmount());
         order.setDiscountAmount(result.getDiscountAmount());
         order.setShippingCost(result.getShippingCost());
+        order.setTotalExclTax(result.getTotalExclTax());
+        order.setTotalVat(result.getTotalVat());
+        order.setVatBreakdown(result.getVatBreakdown() == null ? null : new ArrayList<>(result.getVatBreakdown()));
     }
 
     /**

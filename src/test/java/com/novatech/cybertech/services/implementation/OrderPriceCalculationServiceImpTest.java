@@ -9,6 +9,7 @@ import com.novatech.cybertech.entities.enums.DiscountCalculationType;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.exceptions.DiscountTypeNotActiveException;
 import com.novatech.cybertech.exceptions.NoStrategyFoundForProcessingTheRequest;
 import com.novatech.cybertech.factory.DiscountStrategyFactory;
@@ -69,6 +70,29 @@ class OrderPriceCalculationServiceImpTest {
                 .unitPrice(new BigDecimal(unitPrice))
                 .quantity(quantity)
                 .build();
+    }
+
+    private OrderItemPriceDto item(final String unitPrice, final int quantity, final String vatRate) {
+        final OrderItemPriceDto item = item(unitPrice, quantity);
+        item.setVatRate(new BigDecimal(vatRate));
+        return item;
+    }
+
+    private static VatBreakdownLine vat(final String rate, final String taxable, final String vatAmount, final String inclTax) {
+        return new VatBreakdownLine(new BigDecimal(rate), new BigDecimal(taxable), new BigDecimal(vatAmount), new BigDecimal(inclTax));
+    }
+
+    /** Σ amountInclTax of the breakdown = finalAmount = totalExclTax + totalVat. */
+    private static void assertVatAddsUp(final PriceCalculationResultDto result) {
+        assertThat(result.getVatBreakdown().stream().map(VatBreakdownLine::amountInclTax).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(result.getFinalAmount());
+        assertThat(result.getTotalExclTax().add(result.getTotalVat())).isEqualByComparingTo(result.getFinalAmount());
+    }
+
+    private PriceCalculationResultDto withStrategyDiscount(final String discount, final DiscountContext terms, final OrderItemPriceDto... items) {
+        when(discountStrategyFactory.getStrategy(DiscountCalculationType.PERCENTAGE)).thenReturn(strategy);
+        when(strategy.calculateDiscount(any(BigDecimal.class), anyList(), any(DiscountContext.class))).thenReturn(new BigDecimal(discount));
+        return service.calculate(request(terms.discountKey(), items), terms);
     }
 
     private PriceCalculationRequestDto request(final String discountKey, final OrderItemPriceDto... items) {
@@ -354,5 +378,75 @@ class OrderPriceCalculationServiceImpTest {
         assertThat(reloaded.grantsFreeShipping()).isTrue();
         assertThat(DiscountTermsSnapshot.from(percentageContext("BLACK_FRIDAY", BigDecimal.TEN))
                 .toDiscountContext("BLACK_FRIDAY").grantsFreeShipping()).isFalse();
+    }
+
+    // ----------------------------------------------------------------------
+    // VAT of the amount paid
+    // ----------------------------------------------------------------------
+
+    @Test
+    @DisplayName("VAT: no discount, one rate (default when the line has none), shipping in the group")
+    void vatSingleRate() {
+        final PriceCalculationResultDto result = service.calculate(request(NO_DISCOUNT_KEY, item("10.00", 2), item("5.00", 3)));
+
+        // 35.00 + 15.00 shipping = 50.00 at 20 %: 41.67 + 8.33
+        assertThat(result.getVatBreakdown()).containsExactly(vat("20.00", "41.67", "8.33", "50.00"));
+        assertThat(result.getTotalExclTax()).isEqualByComparingTo("41.67");
+        assertThat(result.getTotalVat()).isEqualByComparingTo("8.33");
+        assertVatAddsUp(result);
+    }
+
+    @Test
+    @DisplayName("VAT: the discount lowers the taxable base, allocated pro rata to the rates; shipping at the main rate")
+    void vatAfterDiscountTwoRates() {
+        final PriceCalculationResultDto result = withStrategyDiscount("10.00", percentageContext("BLACK_FRIDAY", BigDecimal.TEN),
+                item("100.00", 1, "20.00"), item("50.00", 1, "5.50"));
+
+        // 150 - 10 + 15 = 155. 5.5 %: 50 - round(10 * 50 / 150) = 46.67; 20 %: 100 - 6.67 + 15 = 108.33.
+        assertThat(result.getFinalAmount()).isEqualByComparingTo("155.00");
+        assertThat(result.getVatBreakdown()).containsExactly(
+                vat("20.00", "90.28", "18.05", "108.33"),
+                vat("5.50", "44.24", "2.43", "46.67"));
+        assertThat(result.getTotalExclTax()).isEqualByComparingTo("134.52");
+        assertThat(result.getTotalVat()).isEqualByComparingTo("20.48");
+        assertVatAddsUp(result);
+    }
+
+    @Test
+    @DisplayName("VAT: discount above the subtotal (clamped) leaves only the shipping fee taxed")
+    void vatOnlyShippingWhenFullyDiscounted() {
+        final PriceCalculationResultDto result = withStrategyDiscount("200.00", percentageContext("BLACK_FRIDAY", new BigDecimal("100")),
+                item("100.00", 1, "20.00"), item("50.00", 1, "5.50"));
+
+        assertThat(result.getFinalAmount()).isEqualByComparingTo("15.00");
+        assertThat(result.getVatBreakdown()).containsExactly(vat("20.00", "12.50", "2.50", "15.00"));
+        assertVatAddsUp(result);
+    }
+
+    @Test
+    @DisplayName("VAT: loyalty reward with free shipping: only the discounted products are taxed")
+    void vatWithFreeShippingReward() {
+        final DiscountContext reward = DiscountContext.builder().discountKey("LOYALTY_PLATINUM")
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("8")).freeShipping(true).build();
+
+        final PriceCalculationResultDto result = withStrategyDiscount("8.00", reward, item("100.00", 1, "20.00"));
+
+        assertThat(result.getFinalAmount()).isEqualByComparingTo("92.00");
+        assertThat(result.getVatBreakdown()).containsExactly(vat("20.00", "76.67", "15.33", "92.00"));
+        assertVatAddsUp(result);
+    }
+
+    @Test
+    @DisplayName("VAT: 100 % discount and free shipping: nothing paid, empty breakdown, zero totals")
+    void vatNothingPaid() {
+        final DiscountContext reward = DiscountContext.builder().discountKey("LOYALTY_DIAMOND")
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("100")).freeShipping(true).build();
+
+        final PriceCalculationResultDto result = withStrategyDiscount("100.00", reward, item("100.00", 1, "20.00"));
+
+        assertThat(result.getFinalAmount()).isEqualByComparingTo("0.00");
+        assertThat(result.getVatBreakdown()).isEmpty();
+        assertThat(result.getTotalExclTax()).isEqualByComparingTo("0.00");
+        assertThat(result.getTotalVat()).isEqualByComparingTo("0.00");
     }
 }

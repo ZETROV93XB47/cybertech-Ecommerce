@@ -24,7 +24,9 @@ import java.util.UUID;
  *
  * <p>Orders placed before the breakdown was persisted return {@code subtotalAmount},
  * {@code discountAmount}, {@code shippingCost} and {@code discountCalculationType} as
- * {@code null}; {@code totalAmount} is always present.
+ * {@code null}; {@code totalAmount} is always present. Same for {@code totalExclTax},
+ * {@code totalVat} and {@code vatBreakdown} on orders placed before VAT was recorded (backfilled
+ * by {@code sql/migrations/2026-11-28-vat.sql}).
  */
 @Data
 @Builder
@@ -68,6 +70,15 @@ public class OrderResponseDto {
     private BigDecimal shippingCost;
 
     private String shippingAddress;
+
+    @Schema(description = "totalAmount excluding VAT (prices are VAT-inclusive). Null on orders placed before VAT was recorded.", example = "80.00", types = {"number", "null"})
+    private BigDecimal totalExclTax;
+
+    @Schema(description = "VAT included in totalAmount: totalAmount = totalExclTax + totalVat. Null on orders placed before VAT was recorded.", example = "16.00", types = {"number", "null"})
+    private BigDecimal totalVat;
+
+    @Schema(description = "VAT per rate, highest rate first; amountInclTax sums to totalAmount. Empty when nothing is paid, null on orders placed before VAT was recorded.", nullable = true)
+    private List<VatBreakdownDto> vatBreakdown;
 
     @Schema(description = "Indicative earliest delivery day (ISO date, business days, holidays ignored); null on orders placed before estimates existed.", example = "2026-10-15", nullable = true)
     private LocalDate estimatedDeliveryFrom;

@@ -5,11 +5,18 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
+
+import java.math.BigDecimal;
+
+import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_VAT_RATE;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_VAT_RATE_SQL;
 
 /**
  * Admin-managed registry of product category "shapes" — one row per category, carrying the
@@ -48,4 +55,15 @@ public class ProductCategorySchemaEntity extends BaseEntity<Long> {
     /** Soft-disable without deleting — existing products already carrying this category are unaffected. */
     @Column(name = "active", nullable = false)
     private boolean active;
+
+    /**
+     * VAT rate (percent, 0 to 100) of the products of this category, applied to orders placed from
+     * now on; an order keeps the rate it was placed with. The SQL default matters: when
+     * {@code ddl-auto=update} adds this NOT NULL column to a table with rows, MySQL fills it with
+     * the default, which would otherwise be 0 (no VAT).
+     */
+    @Builder.Default
+    @ColumnDefault(DEFAULT_VAT_RATE_SQL)
+    @Column(name = "vatRate", nullable = false, precision = 5, scale = 2)
+    private BigDecimal vatRate = DEFAULT_VAT_RATE;
 }

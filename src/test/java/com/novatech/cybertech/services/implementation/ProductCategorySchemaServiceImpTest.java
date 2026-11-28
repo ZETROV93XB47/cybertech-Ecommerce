@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -104,7 +105,7 @@ class ProductCategorySchemaServiceImpTest {
         @DisplayName("compiles before saving, invalidates cache, publishes the changed categoryKey")
         void happyPath() {
             final ProductCategorySchemaCreateRequestDto request =
-                    new ProductCategorySchemaCreateRequestDto("TABLET", "Tablets", SCHEMA_TEXT);
+                    new ProductCategorySchemaCreateRequestDto("TABLET", "Tablets", SCHEMA_TEXT, null);
             when(productCategorySchemaRepository.existsByCategoryKey("TABLET")).thenReturn(false);
             when(productCategorySchemaCache.compile(SCHEMA_TEXT)).thenReturn(compiledSchema);
             when(productCategorySchemaRepository.save(any(ProductCategorySchemaEntity.class)))
@@ -113,16 +114,34 @@ class ProductCategorySchemaServiceImpTest {
             final ProductCategorySchemaResponseDto result = service.create(request);
 
             assertThat(result.categoryKey()).isEqualTo("TABLET");
+            assertThat(result.vatRate()).as("no vatRate supplied: the standard rate").isEqualByComparingTo("20.00");
             verify(productCategorySchemaCache).compile(SCHEMA_TEXT);
             verify(productCategorySchemaCache).invalidate("TABLET");
             verify(stringRedisTemplate).convertAndSend(PRODUCT_CATEGORY_SCHEMA_CHANGED_CHANNEL, "TABLET");
         }
 
         @Test
+        @DisplayName("a supplied vatRate is saved on the new category")
+        void savesSuppliedVatRate() {
+            when(productCategorySchemaRepository.existsByCategoryKey("BOOK")).thenReturn(false);
+            when(productCategorySchemaCache.compile(SCHEMA_TEXT)).thenReturn(compiledSchema);
+            when(productCategorySchemaRepository.save(any(ProductCategorySchemaEntity.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            final ProductCategorySchemaResponseDto result =
+                    service.create(new ProductCategorySchemaCreateRequestDto("BOOK", "Books", SCHEMA_TEXT, new BigDecimal("5.50")));
+
+            final ArgumentCaptor<ProductCategorySchemaEntity> captor = ArgumentCaptor.forClass(ProductCategorySchemaEntity.class);
+            verify(productCategorySchemaRepository).save(captor.capture());
+            assertThat(captor.getValue().getVatRate()).isEqualByComparingTo("5.50");
+            assertThat(result.vatRate()).isEqualByComparingTo("5.50");
+        }
+
+        @Test
         @DisplayName("duplicate categoryKey throws IllegalArgumentException and never saves")
         void duplicateThrows() {
             final ProductCategorySchemaCreateRequestDto request =
-                    new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", SCHEMA_TEXT);
+                    new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", SCHEMA_TEXT, null);
             when(productCategorySchemaRepository.existsByCategoryKey("COMPUTER")).thenReturn(true);
 
             assertThatThrownBy(() -> service.create(request))
@@ -147,7 +166,7 @@ class ProductCategorySchemaServiceImpTest {
                     .thenAnswer(inv -> inv.getArgument(0));
 
             final String newSchema = "{\"type\": \"object\"}";
-            service.update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, newSchema, null));
+            service.update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, newSchema, null, null));
 
             final ArgumentCaptor<ProductCategorySchemaEntity> captor = ArgumentCaptor.forClass(ProductCategorySchemaEntity.class);
             verify(productCategorySchemaRepository).save(captor.capture());
@@ -165,13 +184,31 @@ class ProductCategorySchemaServiceImpTest {
             when(productCategorySchemaRepository.save(any(ProductCategorySchemaEntity.class)))
                     .thenAnswer(inv -> inv.getArgument(0));
 
-            service.update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, null, false));
+            service.update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, null, false, null));
 
             verify(productCategorySchemaCache, never()).compile(anyString());
             final ArgumentCaptor<ProductCategorySchemaEntity> captor = ArgumentCaptor.forClass(ProductCategorySchemaEntity.class);
             verify(productCategorySchemaRepository).save(captor.capture());
             assertThat(captor.getValue().getJsonSchema()).isEqualTo(SCHEMA_TEXT);
             assertThat(captor.getValue().isActive()).isFalse();
+            assertThat(captor.getValue().getVatRate()).isEqualByComparingTo("20.00");
+        }
+
+        @Test
+        @DisplayName("a supplied vatRate replaces the category's rate and is returned")
+        void updatesVatRate() {
+            final ProductCategorySchemaEntity existing = entity("COMPUTER");
+            when(productCategorySchemaRepository.findByCategoryKey("COMPUTER")).thenReturn(Optional.of(existing));
+            when(productCategorySchemaRepository.save(any(ProductCategorySchemaEntity.class)))
+                    .thenAnswer(inv -> inv.getArgument(0));
+
+            final ProductCategorySchemaResponseDto result =
+                    service.update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, null, null, new BigDecimal("5.50")));
+
+            assertThat(existing.getVatRate()).isEqualByComparingTo("5.50");
+            assertThat(result.vatRate()).isEqualByComparingTo("5.50");
+            assertThat(existing.isActive()).isTrue();
+            verify(productCategorySchemaCache, never()).compile(anyString());
         }
 
         @Test
@@ -179,7 +216,7 @@ class ProductCategorySchemaServiceImpTest {
         void unknownThrows() {
             when(productCategorySchemaRepository.findByCategoryKey("TABLET")).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.update("TABLET", new ProductCategorySchemaUpdateRequestDto("x", null, null)))
+            assertThatThrownBy(() -> service.update("TABLET", new ProductCategorySchemaUpdateRequestDto("x", null, null, null)))
                     .isInstanceOf(UnknownProductCategoryException.class);
 
             verify(productCategorySchemaRepository, never()).save(any());

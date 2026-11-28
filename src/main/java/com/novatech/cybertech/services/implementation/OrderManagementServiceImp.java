@@ -17,6 +17,7 @@ import com.novatech.cybertech.dto.request.orderItem.OrderItemCreateRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
 import com.novatech.cybertech.dto.response.order.OrderStatusDto;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.entities.*;
 import com.novatech.cybertech.entities.enums.*;
 import com.novatech.cybertech.entities.valueObjects.Address;
@@ -95,6 +96,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
     private final OrderCancellationTransactionalDelegate orderCancellationTransactionalDelegate;
     private final OrderCreationTransactionalDelegate orderCreationTransactionalDelegate;
     private final LoyaltyService loyaltyService;
+    private final VatRateService vatRateService;
 
 
     @Transactional(readOnly = true)
@@ -318,11 +320,16 @@ public class OrderManagementServiceImp implements OrderManagementService {
         // Ordered lines keep their price unless their quantity goes up (then the current price,
         // whole line); new products at the current price. See OrderPricingUtils#unitPricesForUpdate.
         final Map<UUID, BigDecimal> unitPrices = OrderPricingUtils.unitPricesForUpdate(order.getOrderItemEntities(), products, quantities);
+        // Same rule for the VAT rate: a line keeping its price keeps its frozen rate, the others
+        // take their category's current rate. See OrderPricingUtils#vatRatesForUpdate.
+        final Map<UUID, BigDecimal> vatRates = OrderPricingUtils.vatRatesForUpdate(order.getOrderItemEntities(), products, quantities,
+                vatRateService.currentRates(products));
         final List<OrderItemPriceDto> priceDtos = products.stream()
                 .map(p -> OrderItemPriceDto.builder()
                         .productUuid(p.getUuid())
                         .unitPrice(unitPrices.get(p.getUuid()))
                         .quantity(quantities.get(p.getUuid()))
+                        .vatRate(vatRates.get(p.getUuid()))
                         .build())
                 .toList();
 
@@ -373,7 +380,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
 
         // 5) Overwrite des items (selon ton choix)
         //    Ici, je suppose que tu sais reconstruire la liste OrderItemEntity depuis dto + products
-        final List<OrderItemEntity> newItems = mapToOrderItems(quantities, unitPrices, products, order);
+        final List<OrderItemEntity> newItems = mapToOrderItems(quantities, unitPrices, vatRates, products, order);
         order.getOrderItemEntities().clear();
         order.getOrderItemEntities().addAll(newItems);
 
@@ -571,8 +578,9 @@ public class OrderManagementServiceImp implements OrderManagementService {
         final List<CartItemEntity> cartItems = OrderPricingUtils.requireCartItems(user.getCartEntity(), EMPTY_CART_QUOTE_MESSAGE);
 
         final LoyaltyReward reward = loyaltyService.resolveReward(user, req.getLoyaltyTierKey(), req.getDiscountKey());
+        final Map<String, BigDecimal> vatRates = vatRateService.currentRates(cartItems.stream().map(CartItemEntity::getProductEntity).toList());
         final PriceCalculationResultDto price = OrderPricingUtils.priceCart(orderPriceCalculationService,
-                OrderPricingUtils.cartPriceRequest(cartItems, OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()),
+                OrderPricingUtils.cartPriceRequest(cartItems, vatRates, OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()),
                         req.getShippingProvider(), req.getShippingType()), reward);
         loyaltyService.checkRewardApplicable(reward, price);
         discountCampaignService.checkUsageLimit(user, price);
@@ -596,6 +604,9 @@ public class OrderManagementServiceImp implements OrderManagementService {
                 .currency(price.getCurrencyCode().getCode())
                 .loyaltyTierKey(reward != null ? reward.tierKey() : null)
                 .loyaltyPointsCost(reward != null ? reward.requiredPoints() : null)
+                .totalExclTax(price.getTotalExclTax())
+                .totalVat(price.getTotalVat())
+                .vatBreakdown(VatBreakdownDto.fromAll(price.getVatBreakdown()))
                 .build();
     }
 
@@ -876,12 +887,13 @@ public class OrderManagementServiceImp implements OrderManagementService {
     }
 
     private List<OrderItemEntity> mapToOrderItems(Map<UUID, Integer> quantities, Map<UUID, BigDecimal> unitPrices,
-                                                  List<ProductEntity> products, OrderEntity order) {
+                                                  Map<UUID, BigDecimal> vatRates, List<ProductEntity> products, OrderEntity order) {
         return products.stream()
                 .map(product -> OrderItemEntity.builder()
                         .unitPrice(unitPrices.get(product.getUuid()))
                         .quantity(quantities.get(product.getUuid()))
                         .subtotal(unitPrices.get(product.getUuid()).multiply(BigDecimal.valueOf(quantities.get(product.getUuid()))))
+                        .vatRate(vatRates.get(product.getUuid()))
                         .orderEntity(order)
                         .productEntity(product)
                         .build())

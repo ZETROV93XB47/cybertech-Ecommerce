@@ -1,6 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
 import com.novatech.cybertech.dto.data.DiscountContext;
+import com.novatech.cybertech.dto.data.VatSummary;
 import com.novatech.cybertech.dto.request.order.OrderItemPriceDto;
 import com.novatech.cybertech.dto.request.order.PriceCalculationRequestDto;
 import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
@@ -16,6 +17,7 @@ import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
 import com.novatech.cybertech.services.core.ShippingProviderService;
 import com.novatech.cybertech.strategy.discount.DiscountStrategy;
+import com.novatech.cybertech.utils.VatCalculationUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,8 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.NO_DISCOUNT
  *       {@link DiscountCalculationType}.</li>
  *   <li>Honour {@code minOrderAmount} (no discount applied if base &lt; min).</li>
  *   <li>Subtract the discount, clamping the result at {@code 0}.</li>
+ *   <li>Split the amount paid by VAT rate ({@link VatCalculationUtils}): prices are VAT-inclusive,
+ *       so the VAT never changes the total.</li>
  * </ol>
  */
 @Slf4j
@@ -107,8 +111,11 @@ public class OrderPriceCalculationServiceImp implements OrderPriceCalculationSer
         final BigDecimal finalAmount = discountedSubtotal.add(shippingCost)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        log.info("Price calculation for {} items — base={} discount={} shipping={} final={} ({} / {} / {} / {})",
-                request.getItems().size(), baseAmount, discountAmount, shippingCost, finalAmount,
+        // VAT on what is actually paid: the products after discount, and the shipping fee.
+        final VatSummary vat = VatCalculationUtils.compute(request.getItems(), finalAmount.subtract(shippingCost), shippingCost);
+
+        log.info("Price calculation for {} items — base={} discount={} shipping={} final={} (excl. tax {}, VAT {}) ({} / {} / {} / {})",
+                request.getItems().size(), baseAmount, discountAmount, shippingCost, finalAmount, vat.totalExclTax(), vat.totalVat(),
                 request.getDiscountKey(), request.getCurrencyCode(), request.getShippingProvider(), request.getShippingType());
 
         return PriceCalculationResultDto.builder()
@@ -120,6 +127,9 @@ public class OrderPriceCalculationServiceImp implements OrderPriceCalculationSer
                 .discountKey(request.getDiscountKey())
                 .appliedDiscount(context)
                 .deliveryWindow(shippingStrategy.getDeliveryWindow(request.getShippingType()))
+                .totalExclTax(vat.totalExclTax())
+                .totalVat(vat.totalVat())
+                .vatBreakdown(vat.breakdown())
                 .build();
     }
 

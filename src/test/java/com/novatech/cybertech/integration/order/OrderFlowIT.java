@@ -5,6 +5,12 @@ import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
 import java.math.BigDecimal;
 import com.novatech.cybertech.repositories.DiscountCampaignRepository;
+import com.novatech.cybertech.repositories.ProductCategorySchemaRepository;
+import com.novatech.cybertech.entities.ProductCategorySchemaEntity;
+import com.novatech.cybertech.entities.OrderItemEntity;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
+import com.novatech.cybertech.dto.response.order.OrderItemResponseDto;
 import com.novatech.cybertech.entities.DiscountCampaignEntity;
 import com.novatech.cybertech.dto.request.orderItem.OrderItemCreateRequestDto;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
@@ -77,6 +83,7 @@ import java.util.UUID;
 
 import static com.novatech.cybertech.fixtures.support.JwtTestUtils.jwtUser;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -126,6 +133,9 @@ class OrderFlowIT {
 
     @Autowired
     private DiscountCampaignRepository discountCampaignRepository;
+
+    @Autowired
+    private ProductCategorySchemaRepository productCategorySchemaRepository;
 
     @Autowired
     private PaymentAttemptProcessor stripePaymentProcessor;
@@ -311,6 +321,108 @@ class OrderFlowIT {
         assertThat(placeResult.getResponse().getStatus()).isEqualTo(201);
         final OrderResponseDto placed = objectMapper.readValue(placeResult.getResponse().getContentAsByteArray(), OrderResponseDto.class);
         assertThat(placed.getTotalAmount()).isEqualByComparingTo(quote.getTotalAmount());
+    }
+
+    // VAT (prices VAT-inclusive): two categories at 20 % and 5.5 %, a 20 % campaign. The quote and the
+    // placed order split the total the same way (discount pro rata, shipping at the main rate); the
+    // breakdown and the line rates survive the MySQL round-trip (JSON column, DECIMAL columns); a
+    // later rate change leaves a kept line at its frozen rate and applies to a repriced line only.
+    @Test
+    void vatIsComputedOnWhatIsPaidFrozenOnTheOrderAndKeptOnUpdate() throws Exception {
+        final String reducedCategory = "IT_VAT_" + UUID.randomUUID().toString().substring(0, 8);
+        final ProductCategorySchemaEntity category = productCategorySchemaRepository.save(ProductCategorySchemaEntity.builder()
+                .categoryKey(reducedCategory).label("Reduced rate").jsonSchema("{\"type\":\"object\"}").active(true)
+                .vatRate(new BigDecimal("5.50")).build());
+        final ProductEntity reduced = productRepository.save(ProductEntityBuilder.aValidProductBuilder()
+                .name("Reduced rate product " + UUID.randomUUID()).category(reducedCategory)
+                .price(new BigDecimal("50.00")).stock(10).reservedStock(0).build());
+        final String promoKey = "IT_VAT_PROMO_" + UUID.randomUUID().toString().substring(0, 8);
+        discountCampaignRepository.save(DiscountCampaignEntity.builder().discountKey(promoKey)
+                .calculationType(DiscountCalculationType.PERCENTAGE).percentage(new BigDecimal("20.00")).enabled(true).build());
+
+        // 2 x 99.99 (SMARTWATCH, 20 %) + 50.00 (5.5 %) = 249.98, -20 % = -50.00, + DHL STANDARD 15 = 214.98.
+        // 5.5 % group: 50.00 - round(50.00 * 50 / 249.98) = 40.00; 20 % group: 199.98 - 40.00 + 15 = 174.98.
+        addItemToCart(productUuid, 2);
+        addItemToCart(reduced.getUuid(), 1);
+        final List<VatBreakdownDto> expectedBreakdown = List.of(
+                new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("145.82"), new BigDecimal("29.16"), new BigDecimal("174.98")),
+                new VatBreakdownDto(new BigDecimal("5.50"), new BigDecimal("37.91"), new BigDecimal("2.09"), new BigDecimal("40.00")));
+
+        final MvcResult quoteResult = mockMvc.perform(post("/api/v1/services/management/order/quote")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"discountKey\":\"" + promoKey + "\"}"))
+                .andReturn();
+        assertThat(quoteResult.getResponse().getStatus()).isEqualTo(200);
+        final OrderQuoteResponseDto quote = objectMapper.readValue(quoteResult.getResponse().getContentAsByteArray(), OrderQuoteResponseDto.class);
+        assertThat(quote.getTotalAmount()).isEqualByComparingTo("214.98");
+        assertThat(quote.getVatBreakdown()).isEqualTo(expectedBreakdown);
+        assertThat(quote.getTotalExclTax()).isEqualByComparingTo("183.73");
+        assertThat(quote.getTotalVat()).isEqualByComparingTo("31.25");
+
+        final MvcResult placeResult = mockMvc.perform(post("/api/v1/services/management/order/place")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(OrderDtoFixtures.aValidPlaceOrderRequestBuilder().discountKey(promoKey).build())))
+                .andReturn();
+        assertThat(placeResult.getResponse().getStatus()).isEqualTo(201);
+        final OrderResponseDto placed = objectMapper.readValue(placeResult.getResponse().getContentAsByteArray(), OrderResponseDto.class);
+        assertThat(placed.getTotalAmount()).isEqualByComparingTo(quote.getTotalAmount());
+        assertThat(placed.getVatBreakdown()).isEqualTo(quote.getVatBreakdown());
+        assertThat(placed.getTotalExclTax()).isEqualByComparingTo(quote.getTotalExclTax());
+        assertThat(placed.getTotalVat()).isEqualByComparingTo(quote.getTotalVat());
+        assertThat(placed.getOrderItems()).extracting(OrderItemResponseDto::getProductUuid, item -> item.getVatRate().toPlainString())
+                .containsExactlyInAnyOrder(tuple(productUuid, "20.00"),
+                        tuple(reduced.getUuid(), "5.50"));
+
+        // Read back from MySQL: JSON breakdown (normalised to 2 decimals) and DECIMAL line rates.
+        transactionTemplate.executeWithoutResult(tx -> {
+            final OrderEntity stored = orderRepository.findByUuid(placed.getUuid()).orElseThrow();
+            assertThat(stored.getVatBreakdown()).containsExactly(
+                    new VatBreakdownLine(new BigDecimal("20.00"), new BigDecimal("145.82"), new BigDecimal("29.16"), new BigDecimal("174.98")),
+                    new VatBreakdownLine(new BigDecimal("5.50"), new BigDecimal("37.91"), new BigDecimal("2.09"), new BigDecimal("40.00")));
+            assertThat(stored.getTotalExclTax().add(stored.getTotalVat())).isEqualByComparingTo(stored.getTotalAmount().getAmount());
+            assertThat(stored.getOrderItemEntities()).extracting(OrderItemEntity::getVatRate)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactlyInAnyOrder(new BigDecimal("20.00"), new BigDecimal("5.50"));
+        });
+
+        // The reduced rate goes up to 10 % after the order.
+        category.setVatRate(new BigDecimal("10.00"));
+        productCategorySchemaRepository.save(category);
+
+        // Address only: lines keep their price, so their rate: VAT unchanged.
+        final OrderResponseDto addressOnly = updateLines(placed.getUuid(), Map.of(productUuid, 2, reduced.getUuid(), 1));
+        assertThat(addressOnly.getTotalAmount()).isEqualByComparingTo("214.98");
+        assertThat(addressOnly.getVatBreakdown()).isEqualTo(expectedBreakdown);
+
+        // Reduced-rate line 1 -> 2: repriced, so at the current 10 %. 299.98 - 60.00 + 15 = 254.98;
+        // 10 % group: 100.00 - round(60.00 * 100 / 299.98) = 80.00; 20 % group: 199.98 - 40.00 + 15 = 174.98.
+        final OrderResponseDto moreUnits = updateLines(placed.getUuid(), Map.of(productUuid, 2, reduced.getUuid(), 2));
+        assertThat(moreUnits.getTotalAmount()).isEqualByComparingTo("254.98");
+        assertThat(moreUnits.getVatBreakdown()).containsExactly(
+                new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("145.82"), new BigDecimal("29.16"), new BigDecimal("174.98")),
+                new VatBreakdownDto(new BigDecimal("10.00"), new BigDecimal("72.73"), new BigDecimal("7.27"), new BigDecimal("80.00")));
+        assertThat(moreUnits.getOrderItems()).extracting(OrderItemResponseDto::getProductUuid, item -> item.getVatRate().toPlainString())
+                .containsExactlyInAnyOrder(tuple(productUuid, "20.00"),
+                        tuple(reduced.getUuid(), "10.00"));
+    }
+
+    private OrderResponseDto updateLines(final UUID orderUuid, final Map<UUID, Integer> quantities) throws Exception {
+        final OrderUpdateRequestDto update = OrderDtoFixtures.aValidUpdateRequestBuilder()
+                .uuid(orderUuid)
+                .shippingStreet("42 avenue Nouvelle")
+                .itemUpdateRequestDtoList(quantities.entrySet().stream()
+                        .map(e -> OrderItemCreateRequestDto.builder().productUuid(e.getKey()).quantity(e.getValue()).build())
+                        .toList())
+                .build();
+        final MvcResult result = mockMvc.perform(post("/api/v1/services/management/order/update")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(update)))
+                .andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return objectMapper.readValue(result.getResponse().getContentAsByteArray(), OrderResponseDto.class);
     }
 
     // Delivery estimate: the dates of the order placed are exactly those its shipping option announces.

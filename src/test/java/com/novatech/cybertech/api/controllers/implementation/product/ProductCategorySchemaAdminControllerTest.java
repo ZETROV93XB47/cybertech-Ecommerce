@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static com.novatech.cybertech.fixtures.support.JwtTestUtils.jwtAdmin;
@@ -26,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -65,8 +67,21 @@ class ProductCategorySchemaAdminControllerTest {
                 .label("Computers")
                 .jsonSchema("{\"type\":\"object\"}")
                 .active(true)
+                .vatRate(new BigDecimal("20.00"))
                 .build();
     }
+
+    private static final String SAMPLE_RESPONSE_JSON = """
+            {"uuid":null,"categoryKey":"COMPUTER","label":"Computers","jsonSchema":"{\\"type\\":\\"object\\"}","active":true,"vatRate":20.00}
+            """;
+
+    private static final String CREATE_WITH_VAT_RATE_BODY = """
+            {"categoryKey":"BOOK","label":"Books","jsonSchema":"{\\"type\\":\\"object\\"}","vatRate":%s}
+            """;
+
+    private static final String UPDATE_WITH_VAT_RATE_BODY = """
+            {"vatRate":%s}
+            """;
 
     // ----------------------------------------------------------------------
     // GET /get/all
@@ -128,7 +143,7 @@ class ProductCategorySchemaAdminControllerTest {
     @Test
     void shouldCreateAsAdmin() throws Exception {
         ProductCategorySchemaCreateRequestDto request =
-                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}");
+                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}", null);
         when(productCategorySchemaService.create(any(ProductCategorySchemaCreateRequestDto.class)))
                 .thenReturn(sampleResponse());
 
@@ -145,7 +160,7 @@ class ProductCategorySchemaAdminControllerTest {
     @Test
     void shouldFailCreateWhenSchemaMalformed() throws Exception {
         ProductCategorySchemaCreateRequestDto request =
-                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{not valid json");
+                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{not valid json", null);
         when(productCategorySchemaService.create(any(ProductCategorySchemaCreateRequestDto.class)))
                 .thenThrow(new InvalidProductCategorySchemaException("Malformed JSON Schema"));
 
@@ -161,7 +176,7 @@ class ProductCategorySchemaAdminControllerTest {
     @Test
     void shouldRejectCreateWhenAnonymous() throws Exception {
         ProductCategorySchemaCreateRequestDto request =
-                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}");
+                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}", null);
 
         mockMvc.perform(post(CREATE_ENDPOINT)
                         .with(jwtAnonymous())
@@ -174,7 +189,7 @@ class ProductCategorySchemaAdminControllerTest {
     @Test
     void shouldForbidCreateForNonAdmin() throws Exception {
         ProductCategorySchemaCreateRequestDto request =
-                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}");
+                new ProductCategorySchemaCreateRequestDto("COMPUTER", "Computers", "{\"type\":\"object\"}", null);
 
         mockMvc.perform(post(CREATE_ENDPOINT)
                         .with(jwtUser(USER_KEYCLOAK_ID))
@@ -191,7 +206,7 @@ class ProductCategorySchemaAdminControllerTest {
     @Test
     void shouldUpdateAsAdmin() throws Exception {
         ProductCategorySchemaUpdateRequestDto request =
-                new ProductCategorySchemaUpdateRequestDto("Computers v2", null, null);
+                new ProductCategorySchemaUpdateRequestDto("Computers v2", null, null, null);
         when(productCategorySchemaService.update(eq("COMPUTER"), any(ProductCategorySchemaUpdateRequestDto.class)))
                 .thenReturn(sampleResponse());
 
@@ -207,7 +222,7 @@ class ProductCategorySchemaAdminControllerTest {
 
     @Test
     void shouldFailUpdateWhenUnknownCategory() throws Exception {
-        ProductCategorySchemaUpdateRequestDto request = new ProductCategorySchemaUpdateRequestDto("x", null, null);
+        ProductCategorySchemaUpdateRequestDto request = new ProductCategorySchemaUpdateRequestDto("x", null, null, null);
         when(productCategorySchemaService.update(eq("TABLET"), any(ProductCategorySchemaUpdateRequestDto.class)))
                 .thenThrow(new UnknownProductCategoryException("Unknown product category: TABLET"));
 
@@ -218,6 +233,81 @@ class ProductCategorySchemaAdminControllerTest {
                         .contentType(APPLICATION_JSON)
                         .content(asJsonString(request)))
                 .andExpect(status().isBadRequest());
+    }
+
+    // ----------------------------------------------------------------------
+    // vatRate
+    // ----------------------------------------------------------------------
+
+    @Test
+    void shouldExposeVatRateInResponse() throws Exception {
+        when(productCategorySchemaService.getByCategoryKey("COMPUTER")).thenReturn(sampleResponse());
+
+        mockMvc.perform(get(GET_BY_KEY_ENDPOINT, "COMPUTER")
+                        .with(jwtAdmin(ADMIN_KEYCLOAK_ID))
+                        .accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(content().json(SAMPLE_RESPONSE_JSON, STRICT));
+    }
+
+    @Test
+    void shouldCreateWithVatRateBounds() throws Exception {
+        when(productCategorySchemaService.create(any(ProductCategorySchemaCreateRequestDto.class))).thenReturn(sampleResponse());
+
+        for (final String rate : List.of("0", "5.5", "100.00")) {
+            mockMvc.perform(post(CREATE_ENDPOINT)
+                            .with(jwtAdmin(ADMIN_KEYCLOAK_ID))
+                            .with(csrf())
+                            .accept(APPLICATION_JSON)
+                            .contentType(APPLICATION_JSON)
+                            .content(CREATE_WITH_VAT_RATE_BODY.formatted(rate)))
+                    .andExpect(status().isCreated());
+        }
+        verify(productCategorySchemaService).create(new ProductCategorySchemaCreateRequestDto("BOOK", "Books", "{\"type\":\"object\"}", new BigDecimal("5.5")));
+    }
+
+    @Test
+    void shouldRejectCreateWithVatRateOutOfRange() throws Exception {
+        for (final String rate : List.of("-0.01", "100.01", "5.555")) {
+            mockMvc.perform(post(CREATE_ENDPOINT)
+                            .with(jwtAdmin(ADMIN_KEYCLOAK_ID))
+                            .with(csrf())
+                            .accept(APPLICATION_JSON)
+                            .contentType(APPLICATION_JSON)
+                            .content(CREATE_WITH_VAT_RATE_BODY.formatted(rate)))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(productCategorySchemaService, never()).create(any());
+    }
+
+    @Test
+    void shouldUpdateVatRate() throws Exception {
+        when(productCategorySchemaService.update(eq("COMPUTER"), any(ProductCategorySchemaUpdateRequestDto.class))).thenReturn(sampleResponse());
+
+        mockMvc.perform(patch(UPDATE_ENDPOINT, "COMPUTER")
+                        .with(jwtAdmin(ADMIN_KEYCLOAK_ID))
+                        .with(csrf())
+                        .accept(APPLICATION_JSON)
+                        .contentType(APPLICATION_JSON)
+                        .content(UPDATE_WITH_VAT_RATE_BODY.formatted("5.50")))
+                .andExpect(status().isOk())
+                .andExpect(content().json(SAMPLE_RESPONSE_JSON, STRICT));
+
+        verify(productCategorySchemaService).update("COMPUTER", new ProductCategorySchemaUpdateRequestDto(null, null, null, new BigDecimal("5.50")));
+    }
+
+    @Test
+    void shouldRejectUpdateWithVatRateOutOfRange() throws Exception {
+        for (final String rate : List.of("-1", "120", "20.001")) {
+            mockMvc.perform(patch(UPDATE_ENDPOINT, "COMPUTER")
+                            .with(jwtAdmin(ADMIN_KEYCLOAK_ID))
+                            .with(csrf())
+                            .accept(APPLICATION_JSON)
+                            .contentType(APPLICATION_JSON)
+                            .content(UPDATE_WITH_VAT_RATE_BODY.formatted(rate)))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(productCategorySchemaService, never()).update(any(), any());
     }
 
     // ----------------------------------------------------------------------

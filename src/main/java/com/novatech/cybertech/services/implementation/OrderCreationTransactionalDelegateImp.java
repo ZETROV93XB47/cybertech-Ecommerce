@@ -21,6 +21,7 @@ import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderCreationTransactionalDelegate;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
 import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.utils.OrderPricingUtils;
 import com.novatech.cybertech.validator.core.OrderValidator;
 import lombok.RequiredArgsConstructor;
@@ -53,6 +54,7 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
     private final OrderPriceCalculationService orderPriceCalculationService;
     private final DiscountCampaignService discountCampaignService;
     private final LoyaltyService loyaltyService;
+    private final VatRateService vatRateService;
 
     @Override
     @Transactional
@@ -74,24 +76,28 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
         // order, at time of purchase rather than at time of add-to-cart. Same request as the
         // order quote (OrderManagementService#quote), so a quote matches the order placed after it.
         // A loyalty reward replaces the campaign (never both) and is priced with its own terms.
+        // VAT rates too are the categories' current ones, frozen on each order line below.
         final LoyaltyReward reward = loyaltyService.resolveReward(user, req.getLoyaltyTierKey(), req.getDiscountKey());
-        final PriceCalculationRequestDto priceRequest = OrderPricingUtils.cartPriceRequest(
-                cartItems, OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()), req.getShippingProvider(), req.getShippingType());
+        final Map<String, BigDecimal> vatRates = vatRateService.currentRates(cartItems.stream().map(CartItemEntity::getProductEntity).toList());
+        final PriceCalculationRequestDto priceRequest = OrderPricingUtils.cartPriceRequest(cartItems, vatRates,
+                OrderPricingUtils.effectiveDiscountKey(reward, req.getDiscountKey()), req.getShippingProvider(), req.getShippingType());
 
         final PriceCalculationResultDto priceResult = OrderPricingUtils.priceCart(orderPriceCalculationService, priceRequest, reward);
         loyaltyService.checkRewardApplicable(reward, priceResult);
         // One user has one cart and placing an order empties it in this transaction, so two
         // concurrent placements of the same user cannot both pass this count (see below).
         discountCampaignService.checkUsageLimit(user, priceResult);
-        log.info("Order {}: {} line(s) from cart {}, subtotal {} - discount {} + shipping {} = total {} EUR (discountKey={}, shipping={} {})",
+        log.info("Order {}: {} line(s) from cart {}, subtotal {} - discount {} + shipping {} = total {} EUR, VAT {} (discountKey={}, shipping={} {})",
                 orderUuid, cartItems.size(), cart.getUuid(), priceResult.getBaseAmount(), priceResult.getDiscountAmount(),
-                priceResult.getShippingCost(), priceResult.getFinalAmount(), priceResult.getDiscountKey(), req.getShippingProvider(), req.getShippingType());
+                priceResult.getShippingCost(), priceResult.getFinalAmount(), priceResult.getTotalVat(), priceResult.getDiscountKey(),
+                req.getShippingProvider(), req.getShippingType());
 
         final List<OrderItemEntity> orderItems = cartItems.stream()
                 .map(item -> OrderItemEntity.builder()
                         .unitPrice(item.getProductEntity().getPrice())
                         .quantity(item.getQuantity())
                         .subtotal(item.getProductEntity().getPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                        .vatRate(OrderPricingUtils.vatRateOf(vatRates, item.getProductEntity()))
                         .productEntity(item.getProductEntity())
                         .build())
                 .collect(Collectors.toList());

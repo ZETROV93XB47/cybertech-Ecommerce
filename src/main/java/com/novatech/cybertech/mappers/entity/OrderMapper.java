@@ -4,9 +4,11 @@ import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderItemResponseDto;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.OrderItemEntity;
 import com.novatech.cybertech.entities.valueObjects.Address;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import org.mapstruct.AfterMapping;
 import org.mapstruct.BeanMapping;
@@ -17,6 +19,7 @@ import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface OrderMapper {
@@ -58,6 +61,7 @@ public interface OrderMapper {
     @Mapping(target = "discountCalculationType", source = "discountTerms.calculationType")
     @Mapping(target = "refundedAmount", expression = "java(computeRefundedAmount(orderEntity))")
     @Mapping(target = "shippingAddress", expression = "java(mapAddressToString(orderEntity.getShippingAddress()))")
+    @Mapping(target = "vatBreakdown", expression = "java(mapVatBreakdown(orderEntity.getVatBreakdown()))")
     OrderResponseDto mapFromEntityToResponseDto(final OrderEntity orderEntity);
 
     @Mapping(target = "orderItemUuid", source = "uuid")
@@ -124,6 +128,11 @@ public interface OrderMapper {
     }
 
     // --- Méthodes de conversion par défaut pour les Value Objects ---
+
+    /** The order's frozen VAT breakdown; {@code null} on orders placed before VAT was recorded. */
+    default List<VatBreakdownDto> mapVatBreakdown(final List<VatBreakdownLine> vatBreakdown) {
+        return VatBreakdownDto.fromAll(vatBreakdown);
+    }
 
     default String mapAddressToString(Address address) {
         if (address == null) return null;

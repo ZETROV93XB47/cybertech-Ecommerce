@@ -2,9 +2,11 @@ package com.novatech.cybertech.services.implementation.order;
 
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderQuoteRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.entities.CartEntity;
 import com.novatech.cybertech.entities.CartItemEntity;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -104,6 +106,10 @@ class OrderQuoteTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
+    @Mock
+    private VatRateService vatRateService;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -115,10 +121,10 @@ class OrderQuoteTest {
                 new ShippingProviderStrategyFactory(Map.of(
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
-        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService);
+        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService, vatRateService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
@@ -171,6 +177,31 @@ class OrderQuoteTest {
         verifyNoInteractions(orderRepository, stockService, paymentService, eventPublisher, cartService);
 
         assertThat(quote.getTotalAmount()).isEqualByComparingTo(placedTotal(BLACK_FRIDAY, ShippingType.EXPRESS));
+    }
+
+    @Test
+    @DisplayName("VAT: the quote splits the total by rate after discount, exactly like the order placed right after")
+    void vat_equalsPlacedOrderVat() {
+        cartWith("100.00", 2);
+        blackFriday("150.00");
+        when(vatRateService.currentRates(any())).thenReturn(Map.of("COMPUTER", new BigDecimal("5.50")));
+
+        final OrderQuoteResponseDto quote = service.quote(quoteRequest(BLACK_FRIDAY, ShippingType.EXPRESS), jwt);
+
+        // 200 - 40 + 25 = 185.00 at 5.5 %: 175.36 + 9.64
+        assertThat(quote.getVatBreakdown()).containsExactly(new VatBreakdownDto(new BigDecimal("5.50"),
+                new BigDecimal("175.36"), new BigDecimal("9.64"), new BigDecimal("185.00")));
+        assertThat(quote.getTotalExclTax()).isEqualByComparingTo("175.36");
+        assertThat(quote.getTotalVat()).isEqualByComparingTo("9.64");
+
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        final OrderEntity placed = creationDelegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequestBuilder()
+                .discountKey(BLACK_FRIDAY).shippingProvider(ShippingProvider.DHL).shippingType(ShippingType.EXPRESS).build(), KEYCLOAK_ID);
+        assertThat(placed.getTotalExclTax()).isEqualByComparingTo(quote.getTotalExclTax());
+        assertThat(placed.getTotalVat()).isEqualByComparingTo(quote.getTotalVat());
+        assertThat(placed.getVatBreakdown()).extracting(VatBreakdownDto::from).isEqualTo(quote.getVatBreakdown());
+        assertThat(placed.getOrderItemEntities()).singleElement()
+                .satisfies(line -> assertThat(line.getVatRate()).isEqualByComparingTo("5.50"));
     }
 
     @Test

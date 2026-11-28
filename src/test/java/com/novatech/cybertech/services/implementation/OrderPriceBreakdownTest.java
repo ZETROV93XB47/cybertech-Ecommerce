@@ -1,6 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
@@ -80,6 +81,10 @@ class OrderPriceBreakdownTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
+    @Mock
+    private VatRateService vatRateService;
+
     @BeforeEach
     void setUp() {
         final DiscountStrategyFactory discountStrategyFactory = new DiscountStrategyFactory(Map.of(
@@ -92,7 +97,7 @@ class OrderPriceBreakdownTest {
         final OrderPriceCalculationServiceImp priceService =
                 new OrderPriceCalculationServiceImp(discountStrategyFactory, discountCampaignService, shippingFactory);
 
-        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService);
+        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
         lenient().when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

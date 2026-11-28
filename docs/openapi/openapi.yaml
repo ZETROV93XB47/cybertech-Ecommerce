@@ -5078,6 +5078,13 @@ components:
           type: number
         lineItemTotalPrice:
           type: number
+        vatRate:
+          type:
+          - number
+          - "null"
+          description: "VAT rate (percent) the line was sold at, frozen on the order;\
+            \ unitPrice includes it. Null on lines written before VAT was recorded."
+          example: 20.00
     OrderResponseDto:
       type: object
       properties:
@@ -5162,6 +5169,27 @@ components:
             placed before this field existed.
         shippingAddress:
           type: string
+        totalExclTax:
+          type:
+          - number
+          - "null"
+          description: totalAmount excluding VAT (prices are VAT-inclusive). Null
+            on orders placed before VAT was recorded.
+          example: 80.00
+        totalVat:
+          type:
+          - number
+          - "null"
+          description: "VAT included in totalAmount: totalAmount = totalExclTax +\
+            \ totalVat. Null on orders placed before VAT was recorded."
+          example: 16.00
+        vatBreakdown:
+          type: array
+          description: "VAT per rate, highest rate first; amountInclTax sums to totalAmount.\
+            \ Empty when nothing is paid, null on orders placed before VAT was recorded."
+          nullable: true
+          items:
+            $ref: "#/components/schemas/VatBreakdownDto"
         estimatedDeliveryFrom:
           type: string
           format: date
@@ -5195,6 +5223,28 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OrderItemResponseDto"
+    VatBreakdownDto:
+      type: object
+      description: "VAT of the part of the total taxed at one rate (discount allocated\
+        \ pro rata, shipping at the main rate)."
+      properties:
+        rate:
+          type: number
+          description: VAT rate in percent.
+          example: 20.00
+        taxableAmount:
+          type: number
+          description: "Amount excluding VAT: round(amountInclTax / (1 + rate / 100),\
+            \ 2, HALF_UP)."
+          example: 80.00
+        vatAmount:
+          type: number
+          description: "VAT: amountInclTax - taxableAmount."
+          example: 16.00
+        amountInclTax:
+          type: number
+          description: "Amount paid at this rate, VAT included."
+          example: 96.00
     OrderQuoteRequestDto:
       type: object
       description: OrderQuoteRequestDto with the shipping options and campaign
@@ -5263,6 +5313,21 @@ components:
           type: number
           description: "max(0, subtotalAmount - discountAmount) + shippingCost — what\
             \ placing the order now would charge."
+        totalExclTax:
+          type: number
+          description: totalAmount excluding VAT (prices are VAT-inclusive).
+          example: 80.00
+        totalVat:
+          type: number
+          description: "VAT included in totalAmount: totalAmount = totalExclTax +\
+            \ totalVat."
+          example: 16.00
+        vatBreakdown:
+          type: array
+          description: "VAT per rate, highest rate first; amountInclTax sums to totalAmount.\
+            \ Empty when nothing is paid."
+          items:
+            $ref: "#/components/schemas/VatBreakdownDto"
         currency:
           type: string
           description: ISO 4217 code of every amount.
@@ -5443,6 +5508,14 @@ components:
         jsonSchema:
           type: string
           minLength: 1
+        vatRate:
+          type: number
+          description: "VAT rate (percent, 0 to 100, 2 decimals) of the category's\
+            \ products; 20.00 when absent."
+          example: 20.00
+          maximum: 100.00
+          minimum: 0.00
+          nullable: true
       required:
       - categoryKey
       - jsonSchema
@@ -5468,6 +5541,11 @@ components:
           type: string
         active:
           type: boolean
+        vatRate:
+          type: number
+          description: "VAT rate (percent) of the category's products, applied to\
+            \ new orders."
+          example: 20.00
     ProductCreateRequestDto:
       type: object
       description: JSON representation of the product to create
@@ -5830,6 +5908,14 @@ components:
           type: string
         active:
           type: boolean
+        vatRate:
+          type: number
+          description: "New VAT rate (percent, 0 to 100, 2 decimals); applies to orders\
+            \ placed from now on; existing orders keep their rate."
+          example: 20.00
+          maximum: 100.00
+          minimum: 0.00
+          nullable: true
     ProductUpdateRequestDto:
       type: object
       properties:

@@ -243,6 +243,10 @@ CREATE TABLE orderTable
     subtotalAmount          DECIMAL(19, 2),
     discountAmount          DECIMAL(19, 2),
     shippingCost            DECIMAL(19, 2),
+    -- TVA du total (prix TTC), figée à la commande (nullable : commandes antérieures)
+    totalExclTax            DECIMAL(19, 2),
+    totalVat                DECIMAL(19, 2),
+    vatBreakdown            JSON,            -- [{rate, taxableAmount, vatAmount, amountInclTax}]
     -- Instantané des conditions de la remise au moment de la commande (DiscountTermsSnapshot)
     discountCalculationType VARCHAR(255),   -- EnumType.STRING
     discountPercentage      DECIMAL(5, 2),
@@ -290,6 +294,7 @@ CREATE TABLE orderItemTable
     quantity      INTEGER        NOT NULL,
     unitPrice     DECIMAL(10, 2) NOT NULL,
     subtotal      DECIMAL(10, 2) NOT NULL,
+    vatRate       DECIMAL(5, 2),           -- taux de TVA figé (nullable : lignes antérieures)
 
     -- Relations ManyToOne
     orderId       BIGINT         NOT NULL,

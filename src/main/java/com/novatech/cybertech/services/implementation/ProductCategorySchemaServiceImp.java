@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Comparator;
 import java.util.List;
 
+import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_VAT_RATE;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.PRODUCT_CATEGORY_SCHEMA_CHANGED_CHANNEL;
 
 /**
@@ -75,6 +76,7 @@ public class ProductCategorySchemaServiceImp implements ProductCategorySchemaSer
                         .label(request.label())
                         .jsonSchema(request.jsonSchema())
                         .active(true)
+                        .vatRate(request.vatRate() != null ? request.vatRate() : DEFAULT_VAT_RATE)
                         .build());
 
         notifyChanged(saved.getCategoryKey());
@@ -96,6 +98,10 @@ public class ProductCategorySchemaServiceImp implements ProductCategorySchemaSer
         }
         if (request.active() != null) {
             schema.setActive(request.active());
+        }
+        if (request.vatRate() != null) {
+            log.info("VAT rate of category '{}': {} % -> {} % (orders placed from now on)", categoryKey, schema.getVatRate(), request.vatRate());
+            schema.setVatRate(request.vatRate());
         }
 
         final ProductCategorySchemaEntity saved = productCategorySchemaRepository.save(schema);
@@ -130,6 +136,7 @@ public class ProductCategorySchemaServiceImp implements ProductCategorySchemaSer
                 .label(entity.getLabel())
                 .jsonSchema(entity.getJsonSchema())
                 .active(entity.isActive())
+                .vatRate(entity.getVatRate())
                 .build();
     }
 }

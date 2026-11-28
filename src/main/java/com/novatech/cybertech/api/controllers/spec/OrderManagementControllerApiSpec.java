@@ -39,6 +39,10 @@ public interface OrderManagementControllerApiSpec {
                     The request must include the list of products to purchase, quantities,
                     shipping address, and payment type.
                     Requires a valid JWT token in the Authorization header (Bearer token).
+                    VAT: prices are VAT-inclusive, so the VAT never changes `totalAmount`. The order
+                    freezes each line's `vatRate` (its category's current rate) and the VAT of what is
+                    paid (`totalExclTax`, `totalVat`, `vatBreakdown`: discount allocated pro rata to the
+                    rates, shipping taxed at the main rate).
                     """,
             security = @SecurityRequirement(name = "keycloak"),
             requestBody = @RequestBody(
@@ -70,6 +74,8 @@ public interface OrderManagementControllerApiSpec {
                     placed right after with the same options. No side effect: no order, no stock
                     reservation, no payment. `discountApplied` is false when there is no campaign or
                     when the subtotal is below the campaign's `minOrderAmount`.
+                    `totalExclTax`, `totalVat` and `vatBreakdown` split `totalAmount` by VAT rate,
+                    exactly as the placed order will.
                     Same rate limit as the cart endpoints.
                     """,
             security = @SecurityRequirement(name = "keycloak"),
@@ -121,6 +127,7 @@ public interface OrderManagementControllerApiSpec {
             description = """
                     Updates an existing order's details based on their unique UUID. Fields not provided will not be updated.
                     Prices: a line already in the order keeps the unit price it was ordered at when its quantity is unchanged or lower (a lower quantity is refunded at the price paid); a higher quantity reprices the whole line at the current price; a product added to the order is priced at the current price. The discount terms of the order are kept. The difference with what was paid is charged or refunded.
+                    VAT: a line keeping its price keeps its frozen vatRate; a repriced or added line takes its category's current rate. totalExclTax, totalVat and vatBreakdown are recomputed.
                     """,
             security = @SecurityRequirement(name = "keycloak"),
             requestBody = @RequestBody(

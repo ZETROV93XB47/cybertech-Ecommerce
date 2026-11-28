@@ -4,12 +4,14 @@ import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.entities.valueObjects.DeliveryWindow;
 import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 @Builder
@@ -51,6 +53,19 @@ public class PriceCalculationResultDto {
      * the order's estimated delivery dates are derived from it (see {@code OrderPricingUtils}).
      */
     private DeliveryWindow deliveryWindow;
+
+    /** {@link #finalAmount} excluding VAT: sum of {@link #vatBreakdown}'s {@code taxableAmount}. */
+    private BigDecimal totalExclTax;
+
+    /** VAT included in {@link #finalAmount}: sum of {@link #vatBreakdown}'s {@code vatAmount}. */
+    private BigDecimal totalVat;
+
+    /**
+     * VAT per rate of {@link #finalAmount} (discount allocated pro rata, shipping at the main rate),
+     * highest rate first; its {@code amountInclTax} sums to {@link #finalAmount}. See
+     * {@code VatCalculationUtils}.
+     */
+    private List<VatBreakdownLine> vatBreakdown;
 
     public Money asFinalMoney() {
         return new Money(finalAmount, currencyCode);

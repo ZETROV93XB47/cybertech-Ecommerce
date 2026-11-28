@@ -1,7 +1,9 @@
 package com.novatech.cybertech.dto.response.product;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -13,6 +15,8 @@ public record ProductCategorySchemaResponseDto(
         String categoryKey,
         String label,
         String jsonSchema,
-        boolean active
+        boolean active,
+        @Schema(description = "VAT rate (percent) of the category's products, applied to new orders.", example = "20.00")
+        BigDecimal vatRate
 ) {
 }

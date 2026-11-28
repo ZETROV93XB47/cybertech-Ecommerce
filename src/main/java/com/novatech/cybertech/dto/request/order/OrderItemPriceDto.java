@@ -25,4 +25,11 @@ public class OrderItemPriceDto {
     @NotNull
     @Min(1)
     private Integer quantity;
+
+    /**
+     * VAT rate (percent) of the line: the product category's current rate, or the rate frozen on
+     * the order line it keeps the price of (see {@code OrderPricingUtils#vatRatesForUpdate}).
+     * {@code null} means {@code CyberTechAppConstants#DEFAULT_VAT_RATE}.
+     */
+    private BigDecimal vatRate;
 }

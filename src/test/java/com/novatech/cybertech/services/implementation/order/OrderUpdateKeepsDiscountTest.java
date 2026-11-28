@@ -6,6 +6,7 @@ import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException
 import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
 import com.novatech.cybertech.dto.request.orderItem.OrderItemCreateRequestDto;
@@ -23,6 +24,7 @@ import com.novatech.cybertech.entities.enums.TransactionType;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
 import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.exceptions.DiscountTypeNotActiveException;
 import com.novatech.cybertech.factory.DiscountStrategyFactory;
 import com.novatech.cybertech.factory.ShippingProviderStrategyFactory;
@@ -72,6 +74,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -121,6 +124,10 @@ class OrderUpdateKeepsDiscountTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
+    @Mock
+    private VatRateService vatRateService;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -134,7 +141,7 @@ class OrderUpdateKeepsDiscountTest {
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService, vatRateService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
@@ -378,6 +385,73 @@ class OrderUpdateKeepsDiscountTest {
         final ArgumentCaptor<Money> charged = ArgumentCaptor.forClass(Money.class);
         verify(paymentService).processPayment(any(), any(), charged.capture(), anyString());
         assertThat(charged.getValue().getAmount()).isEqualByComparingTo("128.00");
+    }
+
+    private static VatBreakdownLine vat(final String rate, final String taxable, final String vatAmount, final String inclTax) {
+        return new VatBreakdownLine(new BigDecimal(rate), new BigDecimal(taxable), new BigDecimal(vatAmount), new BigDecimal(inclTax));
+    }
+
+    @Test
+    @DisplayName("VAT: a kept line keeps its frozen rate, an added product takes its category's current rate; VAT recomputed")
+    void vat_keptLineKeepsFrozenRate_addedLineTakesCurrentRate() {
+        final OrderEntity order = paidBlackFridayOrder(true);
+        order.getOrderItemEntities().getFirst().setVatRate(new BigDecimal("5.50"));
+        final ProductEntity book = ProductEntityBuilder.aValidProductBuilder().category("BOOK").price(new BigDecimal("10.00")).build();
+        when(productRepository.findAllByUuidIn(any())).thenReturn(List.of(product, book));
+        when(vatRateService.currentRates(List.of(product, book)))
+                .thenReturn(Map.of("COMPUTER", new BigDecimal("20.00"), "BOOK", new BigDecimal("10.00")));
+        when(paymentService.processPayment(any(), any(), any(), anyString())).thenReturn(accepted(TransactionType.PAYMENT, "8.00"));
+        final OrderUpdateRequestDto request = OrderDtoFixtures.aValidUpdateRequestBuilder()
+                .uuid(order.getUuid()).shippingType(ShippingType.STANDARD).shippingProvider(ShippingProvider.DHL)
+                .itemUpdateRequestDtoList(List.of(
+                        OrderItemCreateRequestDto.builder().productUuid(product.getUuid()).quantity(2).build(),
+                        OrderItemCreateRequestDto.builder().productUuid(book.getUuid()).quantity(1).build()))
+                .build();
+
+        service.updateOrder(request, jwt);
+
+        // 210 - 42 (20 %) + 15 = 183. Discount share of the 10 % group: 42 * 10 / 210 = 2.00.
+        assertBreakdown(order, "210.00", "42.00", "15.00", "183.00");
+        assertThat(order.getOrderItemEntities())
+                .extracting(line -> line.getProductEntity().getUuid(), OrderItemEntity::getVatRate)
+                .containsExactlyInAnyOrder(
+                        tuple(product.getUuid(), new BigDecimal("5.50")),
+                        tuple(book.getUuid(), new BigDecimal("10.00")));
+        assertThat(order.getVatBreakdown()).containsExactly(
+                vat("10.00", "7.27", "0.73", "8.00"),
+                vat("5.50", "165.88", "9.12", "175.00"));
+        assertThat(order.getTotalExclTax()).isEqualByComparingTo("173.15");
+        assertThat(order.getTotalVat()).isEqualByComparingTo("9.85");
+    }
+
+    @Test
+    @DisplayName("VAT: a quantity increase reprices the line, which then takes its category's current rate")
+    void vat_quantityIncreased_lineTakesCurrentRate() {
+        final OrderEntity order = paidBlackFridayOrder(true);
+        order.getOrderItemEntities().getFirst().setVatRate(new BigDecimal("5.50"));
+        product.setPrice(new BigDecimal("120.00"));
+        when(vatRateService.currentRates(List.of(product))).thenReturn(Map.of("COMPUTER", new BigDecimal("20.00")));
+        when(paymentService.processPayment(any(), any(), any(), anyString())).thenReturn(accepted(TransactionType.PAYMENT, "128.00"));
+
+        service.updateOrder(update(order, 3, ShippingType.STANDARD), jwt);
+
+        assertThat(order.getOrderItemEntities()).singleElement()
+                .satisfies(line -> assertThat(line.getVatRate()).isEqualByComparingTo("20.00"));
+        assertThat(order.getVatBreakdown()).containsExactly(vat("20.00", "252.50", "50.50", "303.00"));
+    }
+
+    @Test
+    @DisplayName("VAT: address change only, the order's VAT is unchanged at its frozen rate")
+    void vat_addressOnly_frozenRateKept() {
+        final OrderEntity order = paidBlackFridayOrder(true);
+        order.getOrderItemEntities().getFirst().setVatRate(new BigDecimal("20.00"));
+        when(vatRateService.currentRates(List.of(product))).thenReturn(Map.of("COMPUTER", new BigDecimal("5.50")));
+
+        service.updateOrder(update(order, 2, ShippingType.STANDARD), jwt);
+
+        // 175.00 at 20 %: 145.83 + 29.17
+        assertThat(order.getVatBreakdown()).containsExactly(vat("20.00", "145.83", "29.17", "175.00"));
+        assertThat(order.getOrderItemEntities().getFirst().getVatRate()).isEqualByComparingTo("20.00");
     }
 
     /** BLACK_FRIDAY order turned into a GOLD reward order: 25 EUR voucher from 100 EUR, frozen on the order. */

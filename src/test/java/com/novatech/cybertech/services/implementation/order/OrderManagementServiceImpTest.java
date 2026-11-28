@@ -1,6 +1,7 @@
 package com.novatech.cybertech.services.implementation.order;
 
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.OrderEventDto;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
 import com.novatech.cybertech.dto.request.order.OrderUpdateRequestDto;
@@ -139,6 +140,9 @@ class OrderManagementServiceImpTest {
 
     @Mock
     private LoyaltyService loyaltyService;
+
+    /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
+    @Mock VatRateService vatRateService;
 
     @InjectMocks OrderManagementServiceImp service;
 

@@ -6,9 +6,12 @@ import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.valueObjects.Address;
 import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
 import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Type;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -116,6 +119,27 @@ public class OrderEntity extends BaseEntity<Long> {
     /** Shipping fee for {@link #shippingProvider} / {@link #shippingType}. */
     @Column(name = "shippingCost", precision = 19, scale = 2)
     private BigDecimal shippingCost;
+
+    // --- VAT of totalAmount, frozen at placement and recomputed by updateOrder. Prices are
+    // VAT-inclusive: the VAT never changes totalAmount. Invariant once set: the breakdown's
+    // amountInclTax sums to totalAmount, totalExclTax + totalVat = totalAmount.
+    // Null on orders placed before VAT existed and not backfilled.
+
+    /** {@link #totalAmount} excluding VAT. */
+    @Column(name = "totalExclTax", precision = 19, scale = 2)
+    private BigDecimal totalExclTax;
+
+    /** VAT included in {@link #totalAmount}. */
+    @Column(name = "totalVat", precision = 19, scale = 2)
+    private BigDecimal totalVat;
+
+    /**
+     * VAT per rate, highest rate first (see {@code VatCalculationUtils}). A JSON column, like
+     * {@code ProductEntity#photos}: always read and written with the order, never queried alone.
+     */
+    @Type(JsonType.class)
+    @Column(name = "vatBreakdown", columnDefinition = "json")
+    private List<VatBreakdownLine> vatBreakdown;
 
     /**
      * Terms of the campaign {@link #discountKey} as they were when the order was placed. Kept

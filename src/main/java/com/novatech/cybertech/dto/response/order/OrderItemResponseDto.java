@@ -24,4 +24,6 @@ public class OrderItemResponseDto {
     private int quantity;
     private BigDecimal unitPrice;
     private BigDecimal lineItemTotalPrice;
+    @Schema(description = "VAT rate (percent) the line was sold at, frozen on the order; unitPrice includes it. Null on lines written before VAT was recorded.", example = "20.00", types = {"number", "null"})
+    private BigDecimal vatRate;
 }

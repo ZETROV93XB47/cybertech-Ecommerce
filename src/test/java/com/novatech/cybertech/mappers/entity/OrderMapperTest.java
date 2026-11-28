@@ -14,6 +14,8 @@ import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.valueObjects.Address;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.OrderItemEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.ProductEntityBuilder;
@@ -135,6 +137,36 @@ class OrderMapperTest {
         }
 
         @Test
+        @DisplayName("VAT frozen on the order is mapped: totals and breakdown, highest rate first")
+        void shouldMapVat() {
+            OrderEntity entity = OrderEntityBuilder.aValidOrderBuilder()
+                    .userEntity(UserEntityBuilder.aValidUser())
+                    .totalExclTax(new BigDecimal("126.18"))
+                    .totalVat(new BigDecimal("18.82"))
+                    .vatBreakdown(List.of(
+                            new VatBreakdownLine(new BigDecimal("20.00"), new BigDecimal("81.94"), new BigDecimal("16.39"), new BigDecimal("98.33")),
+                            new VatBreakdownLine(new BigDecimal("5.50"), new BigDecimal("44.24"), new BigDecimal("2.43"), new BigDecimal("46.67"))))
+                    .build();
+
+            OrderResponseDto dto = mapper.mapFromEntityToResponseDto(entity);
+
+            assertThat(dto.getTotalExclTax()).isEqualByComparingTo("126.18");
+            assertThat(dto.getTotalVat()).isEqualByComparingTo("18.82");
+            assertThat(dto.getVatBreakdown()).containsExactly(
+                    new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("81.94"), new BigDecimal("16.39"), new BigDecimal("98.33")),
+                    new VatBreakdownDto(new BigDecimal("5.50"), new BigDecimal("44.24"), new BigDecimal("2.43"), new BigDecimal("46.67")));
+        }
+
+        @Test
+        @DisplayName("VatBreakdownLine normalises every amount to 2 decimals (the JSON column may read 20.00 back as 20.0)")
+        void vatLineNormalisesScale() {
+            VatBreakdownLine line = new VatBreakdownLine(new BigDecimal("20.0"), new BigDecimal("80"), new BigDecimal("16.0"), new BigDecimal("96"));
+
+            assertThat(line).isEqualTo(new VatBreakdownLine(new BigDecimal("20.00"), new BigDecimal("80.00"), new BigDecimal("16.00"), new BigDecimal("96.00")));
+            assertThat(line.rate().scale()).isEqualTo(2);
+        }
+
+        @Test
         @DisplayName("order placed before the price breakdown existed: breakdown fields null, the rest still mapped")
         void legacyOrderWithoutBreakdown_mapsBreakdownAsNull() {
             OrderEntity entity = OrderEntityBuilder.aValidOrderBuilder()
@@ -151,6 +183,9 @@ class OrderMapperTest {
             assertThat(dto.getDiscountAmount()).isNull();
             assertThat(dto.getShippingCost()).isNull();
             assertThat(dto.getDiscountCalculationType()).isNull();
+            assertThat(dto.getTotalExclTax()).isNull();
+            assertThat(dto.getTotalVat()).isNull();
+            assertThat(dto.getVatBreakdown()).isNull();
             assertThat(dto.getTotalAmount()).isEqualByComparingTo(entity.getTotalAmount().getAmount());
             assertThat(dto.getDiscountKey()).isEqualTo(entity.getDiscountKey());
             assertThat(dto.getShippingType()).isEqualTo(entity.getShippingType());
@@ -221,6 +256,7 @@ class OrderMapperTest {
                     .quantity(3)
                     .unitPrice(new BigDecimal("12.50"))
                     .subtotal(new BigDecimal("37.50"))
+                    .vatRate(new BigDecimal("5.50"))
                     .build();
 
             OrderItemResponseDto dto = mapper.mapFromOrderItemEntityToOrderItemResponseDto(item);
@@ -233,6 +269,7 @@ class OrderMapperTest {
             assertThat(dto.getQuantity()).isEqualTo(3);
             assertThat(dto.getUnitPrice()).isEqualByComparingTo("12.50");
             assertThat(dto.getLineItemTotalPrice()).isEqualByComparingTo("37.50");
+            assertThat(dto.getVatRate()).isEqualByComparingTo("5.50");
         }
 
         @Test

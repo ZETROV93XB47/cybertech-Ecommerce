@@ -6,6 +6,7 @@ import com.novatech.cybertech.entities.enums.DiscountCalculationType;
 import com.novatech.cybertech.exceptions.InsufficientLoyaltyPointsException;
 import static org.mockito.ArgumentMatchers.eq;
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.BankCardValidationDto;
 import com.novatech.cybertech.dto.data.OrderValidationDto;
 import com.novatech.cybertech.dto.request.order.OrderPlacingRequestDto;
@@ -20,6 +21,7 @@ import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.entities.valueObjects.DeliveryWindow;
 import com.novatech.cybertech.utils.DeliveryEstimateUtils;
 import com.novatech.cybertech.exceptions.BankCardNotFoundException;
@@ -51,6 +53,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -98,10 +101,14 @@ class OrderCreationTransactionalDelegateImpTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
+    @Mock
+    private VatRateService vatRateService;
+
     @BeforeEach
     void setUp() {
         delegate = new OrderCreationTransactionalDelegateImp(
-                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService);
+                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService, vatRateService);
         keycloakId = "kc-" + UUID.randomUUID();
 
         lenient().when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))
@@ -246,6 +253,49 @@ class OrderCreationTransactionalDelegateImpTest {
                     assertThat(item.getProductEntity()).isEqualTo(product);
                     assertThat(item.getQuantity()).isEqualTo(2);
                 });
+    }
+
+    @Test
+    @DisplayName("VAT: each line is priced and frozen at its category's current rate, the order keeps the priced VAT")
+    void vatRatesFrozenOnLinesAndVatOnOrder() {
+        final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().category("BOOK").price(new BigDecimal("50.00")).build();
+        final UserEntity user = userWithCart(product, 2);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(vatRateService.currentRates(List.of(product))).thenReturn(Map.of("BOOK", new BigDecimal("5.50")));
+        final List<VatBreakdownLine> breakdown = List.of(new VatBreakdownLine(new BigDecimal("5.50"),
+                new BigDecimal("9.48"), new BigDecimal("0.52"), new BigDecimal("10.00")));
+        when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))
+                .thenReturn(PriceCalculationResultDto.builder()
+                        .baseAmount(new BigDecimal("100.00")).discountAmount(new BigDecimal("90.00")).shippingCost(BigDecimal.ZERO)
+                        .finalAmount(new BigDecimal("10.00")).currencyCode(CurrencyCode.EUR).discountKey(NO_DISCOUNT_KEY)
+                        .totalExclTax(new BigDecimal("9.48")).totalVat(new BigDecimal("0.52")).vatBreakdown(breakdown)
+                        .build());
+
+        final OrderEntity result = delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
+
+        final ArgumentCaptor<PriceCalculationRequestDto> priced = ArgumentCaptor.forClass(PriceCalculationRequestDto.class);
+        verify(orderPriceCalculationService).calculate(priced.capture());
+        assertThat(priced.getValue().getItems()).singleElement()
+                .satisfies(item -> assertThat(item.getVatRate()).isEqualByComparingTo("5.50"));
+        assertThat(result.getOrderItemEntities()).singleElement()
+                .satisfies(item -> assertThat(item.getVatRate()).isEqualByComparingTo("5.50"));
+        assertThat(result.getTotalExclTax()).isEqualByComparingTo("9.48");
+        assertThat(result.getTotalVat()).isEqualByComparingTo("0.52");
+        assertThat(result.getVatBreakdown()).isEqualTo(breakdown);
+    }
+
+    @Test
+    @DisplayName("VAT: a category without a rate row is frozen at the default 20 %")
+    void vatRateDefaultWhenCategoryHasNone() {
+        final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("50.00")).build();
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(userWithCart(product, 1)));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        final OrderEntity result = delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
+
+        assertThat(result.getOrderItemEntities()).singleElement()
+                .satisfies(item -> assertThat(item.getVatRate()).isEqualByComparingTo("20.00"));
     }
 
     @Test
