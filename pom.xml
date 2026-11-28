@@ -243,6 +243,14 @@
             <scope>runtime</scope>
             <optional>true</optional>
         </dependency>
+        <!-- Dev only: starts src/main/resources/docker/docker-compose.yml when the app starts
+             (application-dev.properties). Left out of the repackaged jar by spring-boot-maven-plugin,
+             and switched off outside the dev profile. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-docker-compose</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>

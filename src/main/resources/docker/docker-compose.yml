@@ -8,6 +8,11 @@ services:
     image: mysql:9.3.0
     container_name: mysqlEcommerce
     restart: unless-stopped
+    labels:
+      # Spring Boot's Docker Compose support would otherwise connect as MYSQL_USER without the
+      # serverTimezone=UTC of spring.datasource.url. The app keeps its own datasource properties;
+      # `up --wait` still waits for the healthcheck below.
+      org.springframework.boot.ignore: true
     environment:
       MYSQL_DATABASE: cybertechDB
       MYSQL_USER: rookie
@@ -17,7 +22,9 @@ services:
       - "${MYSQL_PORT}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - $PWD/../sql/databaseSchemaInitFile.sql:/docker-entrypoint-initdb.d/1_databaseSchemaInitFile.sql
+      # Relative to this file, so the mount is the same whether compose is run from this folder
+      # or by Spring Boot's Docker Compose support from the project root.
+      - ../sql/databaseSchemaInitFile.sql:/docker-entrypoint-initdb.d/1_databaseSchemaInitFile.sql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       timeout: 10s
