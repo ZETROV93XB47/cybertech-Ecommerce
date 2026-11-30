@@ -7,6 +7,7 @@ import com.novatech.cybertech.entities.ProductEntity;
 import com.novatech.cybertech.fixtures.builders.ProductEntityBuilder;
 import com.novatech.cybertech.mappers.entity.ProductMapper;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.services.core.BestSellerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,10 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -55,6 +52,9 @@ class RecommendationServiceImpTest {
     private ProductRepository productRepository;
 
     @Mock
+    private BestSellerService bestSellerService;
+
+    @Mock
     private ProductMapper productMapper;
 
     @Mock
@@ -67,7 +67,7 @@ class RecommendationServiceImpTest {
 
     @BeforeEach
     void setUp() {
-        service = new RecommendationServiceImp(gorseClient, productRepository, productMapper, redisTemplate);
+        service = new RecommendationServiceImp(gorseClient, productRepository, bestSellerService, productMapper, redisTemplate);
         ReflectionTestUtils.setField(service, "cacheTtlSeconds", TTL_SECONDS);
         lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     }
@@ -102,7 +102,7 @@ class RecommendationServiceImpTest {
             when(valueOperations.get(any())).thenReturn(null);
             when(gorseClient.getRecommendations(eq(USER_ID), eq(N))).thenReturn(List.of());
             when(gorseClient.getLatestItems(N)).thenReturn(List.of());
-            when(productRepository.findBestSellers(any(Pageable.class))).thenReturn(Page.empty());
+            when(bestSellerService.getTopBestSellers(anyInt())).thenReturn(List.of());
 
             service.getRecommendedProducts(USER_ID, N);
 
@@ -134,7 +134,7 @@ class RecommendationServiceImpTest {
             assertThat(result).extracting(ProductResponseDto::getUuid)
                     .containsExactly(uuid1.toString(), uuid2.toString());
             verify(gorseClient, never()).getLatestItems(anyInt());
-            verify(productRepository, never()).findBestSellers(any(Pageable.class));
+            verify(bestSellerService, never()).getTopBestSellers(anyInt());
         }
 
         @Test
@@ -151,7 +151,7 @@ class RecommendationServiceImpTest {
             final List<ProductResponseDto> result = service.getRecommendedProducts(USER_ID, N);
 
             assertThat(result).extracting(ProductResponseDto::getUuid).containsExactly(uuid.toString());
-            verify(productRepository, never()).findBestSellers(any(Pageable.class));
+            verify(bestSellerService, never()).getTopBestSellers(anyInt());
         }
 
         @Test
@@ -171,13 +171,13 @@ class RecommendationServiceImpTest {
         }
 
         @Test
-        @DisplayName("both Gorse tiers fail → falls back to findBestSellers")
+        @DisplayName("both Gorse tiers fail → falls back to the best sellers")
         void bothGorseTiersFail_fallsBackToBestSellers() {
             final ProductEntity product = productWithUuid(UUID.randomUUID());
             when(valueOperations.get(any())).thenReturn(null);
             when(gorseClient.getRecommendations(USER_ID, N)).thenThrow(new RuntimeException("Gorse down"));
             when(gorseClient.getLatestItems(N)).thenThrow(new RuntimeException("Gorse down"));
-            when(productRepository.findBestSellers(PageRequest.of(0, N))).thenReturn(new PageImpl<>(List.of(product)));
+            when(bestSellerService.getTopBestSellers(N)).thenReturn(List.of(product));
             when(productMapper.mapFromEntityToResponseDto(product)).thenReturn(responseDtoFor(product));
 
             final List<ProductResponseDto> result = service.getRecommendedProducts(USER_ID, N);
@@ -242,7 +242,7 @@ class RecommendationServiceImpTest {
             final List<ProductResponseDto> result = service.getRecommendedProducts(USER_ID, N);
 
             assertThat(result).extracting(ProductResponseDto::getUuid).containsExactly(latestUuid.toString());
-            verify(productRepository, never()).findBestSellers(any(Pageable.class));
+            verify(bestSellerService, never()).getTopBestSellers(anyInt());
         }
     }
 }

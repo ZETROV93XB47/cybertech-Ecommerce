@@ -60,6 +60,7 @@ class ProductManagementServiceImpTest {
     @Mock S3Service s3Service;
     @Mock ProductMapper productMapper;
     @Mock ProductRepository productRepository;
+    @Mock com.novatech.cybertech.services.core.BestSellerService bestSellerService;
     @Mock ProductSearchService productSearchService;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock ProductValidationService productValidationService;
@@ -464,7 +465,7 @@ class ProductManagementServiceImpTest {
     class GetBestSellers {
 
         @Test
-        @DisplayName("returns mapped page from findBestSellers")
+        @DisplayName("returns mapped page from BestSellerService")
         void getBestSellers_happy() {
             org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 5);
             ProductEntity entity = ProductEntityBuilder.aValidProduct();
@@ -472,7 +473,7 @@ class ProductManagementServiceImpTest {
             org.springframework.data.domain.Page<ProductEntity> page =
                     new org.springframework.data.domain.PageImpl<>(List.of(entity), pageable, 1);
 
-            when(productRepository.findBestSellers(pageable)).thenReturn(page);
+            when(bestSellerService.getBestSellers(pageable)).thenReturn(page);
             when(productMapper.mapFromEntityToResponseDto(entity)).thenReturn(resp);
 
             org.springframework.data.domain.Page<ProductResponseDto> result = service.getBestSellers(pageable);

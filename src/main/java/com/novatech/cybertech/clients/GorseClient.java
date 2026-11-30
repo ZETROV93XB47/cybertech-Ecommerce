@@ -112,7 +112,7 @@ public class GorseClient {
     /**
      * {@code GET /api/latest} — newest items by timestamp, no server-side recommender config
      * required. Used as the cold-start fallback before falling further back to
-     * {@code ProductRepository#findBestSellers}.
+     * {@code BestSellerService}.
      */
     @Retry(name = "gorseRead")
     @CircuitBreaker(name = "gorseRead")

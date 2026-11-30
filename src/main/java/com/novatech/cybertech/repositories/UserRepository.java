@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,4 +36,18 @@ public interface UserRepository extends CrudBaseRepository<UserEntity, Long> {
             ORDER  BY u.id
             """)
     List<Long> findRecommendationEmailRecipientIdsAfter(@Param("afterId") Long afterId, Pageable pageable);
+
+    /**
+     * Incremental Gorse sync (keyset page): users updated after the cursor
+     * ({@code updatedAt}, {@code id}), in that order. {@code GorseSyncTasklet} passes the last row of
+     * the previous page as the cursor, so rows updated during the run are not skipped.
+     */
+    @Query("""
+            SELECT u
+            FROM   UserEntity u
+            WHERE  u.updatedAt > :updatedAt
+            OR     (u.updatedAt = :updatedAt AND u.id > :id)
+            ORDER  BY u.updatedAt, u.id
+            """)
+    List<UserEntity> findByUpdatedAtAfterCursor(@Param("updatedAt") LocalDateTime updatedAt, @Param("id") Long id, Pageable pageable);
 }

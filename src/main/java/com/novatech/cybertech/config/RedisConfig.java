@@ -1,6 +1,7 @@
 package com.novatech.cybertech.config;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.novatech.cybertech.dto.data.BestSellerRanking;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.response.cart.CartResponseDto;
 import net.javacrumbs.shedlock.core.LockProvider;
@@ -35,6 +36,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
+import static com.novatech.cybertech.constants.CyberTechAppConstants.BEST_SELLERS_CACHE;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.DISCOUNT_CAMPAIGNS_CACHE;
 
 @Configuration
@@ -138,7 +140,8 @@ public class RedisConfig {
     public RedisCacheManager cacheManager(
             RedisConnectionFactory connectionFactory,
             RedisCacheConfiguration baseConfig,
-            @Value("${app.cache.default.ttl.expiration.time.seconds}") int baseTtlSeconds
+            @Value("${app.cache.default.ttl.expiration.time.seconds}") int baseTtlSeconds,
+            @Value("${cybertech.best-sellers.cache.ttl-seconds:600}") long bestSellersTtlSeconds
     ) {
 
         final RedisCacheConfiguration defaultConfig = baseConfig.entryTtl(Duration.ofHours(1));
@@ -162,11 +165,19 @@ public class RedisConfig {
         final RedisCacheConfiguration discountConfig = defaultConfig
                 .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(discountSerializer));
 
+        // Short TTL: the ranking follows new sales within minutes. Bound to the record type, same
+        // reason as discountSerializer (a record is final: no @class hint with the default serializer).
+        final JacksonJsonRedisSerializer<BestSellerRanking> bestSellersSerializer = new JacksonJsonRedisSerializer<>(BestSellerRanking.class);
+        final RedisCacheConfiguration bestSellersConfig = defaultConfig
+                .entryTtl(Duration.ofSeconds(bestSellersTtlSeconds))
+                .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(bestSellersSerializer));
+
         final Map<String, RedisCacheConfiguration> configs = new HashMap<>();
 
         configs.put(CART_CACHE, cartConfig);
         configs.put(USER_EXISTENCE_CACHE, userExistConfig);
         configs.put(DISCOUNT_CAMPAIGNS_CACHE, discountConfig);
+        configs.put(BEST_SELLERS_CACHE, bestSellersConfig);
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(defaultConfig)

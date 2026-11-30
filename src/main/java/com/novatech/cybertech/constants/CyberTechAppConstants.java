@@ -1,6 +1,9 @@
 package com.novatech.cybertech.constants;
 
+import com.novatech.cybertech.entities.enums.OrderStatus;
+
 import java.math.BigDecimal;
+import java.util.Set;
 
 public class CyberTechAppConstants {
 
@@ -79,6 +82,11 @@ public class CyberTechAppConstants {
     /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
     public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";
+    /** Redis cache of the best-seller ranking (BestSellerRankingServiceImp), TTL cybertech.best-sellers.cache.ttl-seconds. */
+    public static final String BEST_SELLERS_CACHE = "bestSellers";
+    /** Orders whose items are actually sold (paid, not canceled / refunded / returned): best-seller rank, products already bought. */
+    public static final Set<OrderStatus> SOLD_ORDER_STATUSES =
+            Set.of(OrderStatus.PAID, OrderStatus.AWAITING_SHIPPING, OrderStatus.SHIPPED, OrderStatus.DELIVERED);
 
 
     public static final String APP_API_VERSION = "1.0";

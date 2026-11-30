@@ -18,19 +18,18 @@ import com.novatech.cybertech.repositories.OrderItemRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
 import com.novatech.cybertech.repositories.RecommendationRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.BestSellerService;
 import com.novatech.cybertech.services.core.RecommendationDigestService;
 import com.novatech.cybertech.utils.GorseItemUtils;
 import com.novatech.cybertech.utils.UserContactUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +42,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+
+import static com.novatech.cybertech.constants.CyberTechAppConstants.SOLD_ORDER_STATUSES;
 
 /**
  * See {@link RecommendationDigestService}.
@@ -57,8 +58,7 @@ import java.util.stream.Stream;
 public class RecommendationDigestServiceImp implements RecommendationDigestService {
 
     /** Statuses in which the user owns the products of the order: not suggested again. */
-    private static final Set<OrderStatus> BOUGHT_STATUSES =
-            EnumSet.of(OrderStatus.PAID, OrderStatus.AWAITING_SHIPPING, OrderStatus.SHIPPED, OrderStatus.DELIVERED);
+    private static final Set<OrderStatus> BOUGHT_STATUSES = SOLD_ORDER_STATUSES;
 
     /** Candidates asked per product of the e-mail, so the exclusions still leave enough. */
     private static final int CANDIDATE_POOL_FACTOR = 3;
@@ -66,6 +66,7 @@ public class RecommendationDigestServiceImp implements RecommendationDigestServi
     private final GorseClient gorseClient;
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
+    private final BestSellerService bestSellerService;
     private final OrderItemRepository orderItemRepository;
     private final CartRepository cartRepository;
     private final RecommendationRepository recommendationRepository;
@@ -158,7 +159,7 @@ public class RecommendationDigestServiceImp implements RecommendationDigestServi
     /** Best sellers, enough of them to still fill the e-mail once the exclusions are removed. */
     private Stream<ProductEntity> bestSellerCandidates(final int excludedCount) {
         final int size = productsPerEmail * CANDIDATE_POOL_FACTOR + excludedCount;
-        return productRepository.findBestSellers(PageRequest.of(0, size)).stream();
+        return bestSellerService.getTopBestSellers(size).stream();
     }
 
     /**

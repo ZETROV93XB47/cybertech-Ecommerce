@@ -6,12 +6,12 @@ import com.novatech.cybertech.dto.response.product.ProductResponseDto;
 import com.novatech.cybertech.entities.ProductEntity;
 import com.novatech.cybertech.mappers.entity.ProductMapper;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.services.core.BestSellerService;
 import com.novatech.cybertech.services.core.RecommendationService;
 import com.novatech.cybertech.utils.GorseItemUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
 /**
  * Reads Gorse's precomputed recommendations with a 3-tier cascade — personalized
  * ({@code GET /api/recommend/{userId}}) → catalog-wide latest ({@code GET /api/latest}) →
- * best-sellers ({@link ProductRepository#findBestSellers}, 100% local, no Gorse dependency) —
+ * best-sellers ({@link BestSellerService}, 100% local and cached, no Gorse dependency) —
  * so a Gorse outage degrades the home page instead of breaking it. Each tier is isolated by its
  * own try/catch, same philosophy as {@code GorseSyncTasklet}'s per-phase isolation.
  *
@@ -46,6 +46,7 @@ public class RecommendationServiceImp implements RecommendationService {
 
     private final GorseClient gorseClient;
     private final ProductRepository productRepository;
+    private final BestSellerService bestSellerService;
     private final ProductMapper productMapper;
     private final RedisTemplate<String, Object> redisTemplate;
 
@@ -108,7 +109,7 @@ public class RecommendationServiceImp implements RecommendationService {
 
     private List<ProductResponseDto> fromBestSellers(final int n) {
         log.info("Falling back to best sellers (n={})", n);
-        return productRepository.findBestSellers(PageRequest.of(0, n)).stream()
+        return bestSellerService.getTopBestSellers(n).stream()
                 .map(productMapper::mapFromEntityToResponseDto)
                 .toList();
     }

@@ -13,6 +13,7 @@ import com.novatech.cybertech.events.ProductCatalogChangedEvent;
 import com.novatech.cybertech.exceptions.ProductNotFoundException;
 import com.novatech.cybertech.mappers.entity.ProductMapper;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.services.core.BestSellerService;
 import com.novatech.cybertech.services.core.ProductManagementService;
 import com.novatech.cybertech.services.core.ProductSearchService;
 import com.novatech.cybertech.services.core.S3Service;
@@ -44,6 +45,7 @@ public class ProductManagementServiceImp implements ProductManagementService {
     private final S3Service s3Service;
     private final ProductMapper productMapper;
     private final ProductRepository productRepository;
+    private final BestSellerService bestSellerService;
     private final ProductSearchService productSearchService;
     private final ApplicationEventPublisher eventPublisher;
     private final ProductValidationService productValidationService;
@@ -164,7 +166,7 @@ public class ProductManagementServiceImp implements ProductManagementService {
     @Override
     @Transactional(readOnly = true)
     public Page<ProductResponseDto> getBestSellers(final Pageable pageable) {
-        return productRepository.findBestSellers(pageable).map(productMapper::mapFromEntityToResponseDto);
+        return bestSellerService.getBestSellers(pageable).map(productMapper::mapFromEntityToResponseDto);
     }
 
     @Override

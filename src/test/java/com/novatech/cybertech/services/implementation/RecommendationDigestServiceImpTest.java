@@ -19,6 +19,7 @@ import com.novatech.cybertech.repositories.OrderItemRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
 import com.novatech.cybertech.repositories.RecommendationRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.BestSellerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,8 +29,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -74,6 +73,8 @@ class RecommendationDigestServiceImpTest {
     @Mock
     private ProductRepository productRepository;
     @Mock
+    private BestSellerService bestSellerService;
+    @Mock
     private OrderItemRepository orderItemRepository;
     @Mock
     private CartRepository cartRepository;
@@ -103,7 +104,7 @@ class RecommendationDigestServiceImpTest {
         lenient().when(cartRepository.findProductUuidsInCartOfUser(USER_ID)).thenReturn(Set.of());
         lenient().when(gorseClient.getRecommendations(anyString(), anyInt())).thenReturn(List.of());
         lenient().when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of());
-        lenient().when(productRepository.findBestSellers(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        lenient().when(bestSellerService.getTopBestSellers(anyInt())).thenReturn(List.of());
     }
 
     private static List<ProductEntity> products(final int count) {
@@ -119,7 +120,7 @@ class RecommendationDigestServiceImpTest {
     }
 
     private void bestSellersAre(final List<ProductEntity> products) {
-        when(productRepository.findBestSellers(any(Pageable.class))).thenReturn(new PageImpl<>(products));
+        when(bestSellerService.getTopBestSellers(anyInt())).thenReturn(products);
     }
 
     private static List<String> namesOf(final NotificationContext<RecommendationDigestPayload> context) {
@@ -242,9 +243,7 @@ class RecommendationDigestServiceImpTest {
 
             service.prepareDigest(USER_ID);
 
-            final ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
-            verify(productRepository).findBestSellers(page.capture());
-            assertThat(page.getValue().getPageSize()).isEqualTo(PRODUCTS_PER_EMAIL * 3 + sent.size());
+            verify(bestSellerService).getTopBestSellers(PRODUCTS_PER_EMAIL * 3 + sent.size());
         }
 
         @Test

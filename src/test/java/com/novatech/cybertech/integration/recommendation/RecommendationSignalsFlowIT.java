@@ -29,6 +29,7 @@ import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
 import com.novatech.cybertech.repositories.UserEventRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.GorseSyncWatermarkService;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -103,6 +104,7 @@ class RecommendationSignalsFlowIT {
     @Autowired private PaymentAttemptRepository paymentAttemptRepository;
     @Autowired private UserEventRepository userEventRepository;
     @Autowired private GorseMapper gorseMapper;
+    @Autowired private GorseSyncWatermarkService gorseSyncWatermarkService;
     @Autowired private TestDataCleaner testDataCleaner;
     @Autowired private TransactionTemplate transactionTemplate;
 
@@ -265,8 +267,11 @@ class RecommendationSignalsFlowIT {
 
         final GorseClient gorseClient = new GorseClient(builder.build());
         ReflectionTestUtils.setField(gorseClient, "gorseApiUrl", GORSE_URL);
-        final GorseSyncTasklet tasklet = new GorseSyncTasklet(productRepository, userRepository, userEventRepository, gorseClient, gorseMapper);
+        final GorseSyncTasklet tasklet = new GorseSyncTasklet(productRepository, userRepository, userEventRepository, gorseClient, gorseMapper,
+                gorseSyncWatermarkService);
         ReflectionTestUtils.setField(tasklet, "lookbackMinutes", 20);
+        ReflectionTestUtils.setField(tasklet, "pageSize", 500);
+        ReflectionTestUtils.setField(tasklet, "watermarkOverlapSeconds", 60L);
 
         tasklet.execute(mock(StepContribution.class), (GorseSyncTasklet.StepArguments) null);
 

@@ -290,9 +290,9 @@ Estimation : montée Boot ~30 min ; performance ~1 h 30 (3 sous-agents séquenti
 - [x] Suite unitaire complète + seuil JaCoCo (3 156 tests, 0 échec, 17 ignorés) ; démarrage en `ddl-auto=validate` OK.
 
 ### Performance
-- [ ] `UserEntity` — retirer les `@OneToOne` non propriétaires `cartEntity` / `bankCardEntity` (chargés à chaque lecture d'utilisateur : 2 requêtes de plus par utilisateur) ; passer par `CartRepository` / `BankCardRepository`.
-- [ ] `GorseSyncTasklet` — synchronisation incrémentale sur `updatedAt` (filigrane) au lieu de `findAll` toutes les 15 min.
-- [ ] `ProductRepository.findBestSellers` — ne compter que les commandes réellement vendues ; cache.
-- [ ] Migration d'index : ajouts (stock, commande, avis, paiement, notification) et suppression des doublons.
-- [ ] Réglages Hibernate/JDBC : `open-in-view=false`, `default_batch_fetch_size`, `jdbc.batch_size`, `order_inserts/updates`, `rewriteBatchedStatements`.
-- [ ] Tests après chaque sous-agent, mesure `performance_schema`, `progress.md`, commit.
+- [x] `UserEntity` — retirer les `@OneToOne` non propriétaires `cartEntity` / `bankCardEntity` (chargés à chaque lecture d'utilisateur : 2 requêtes de plus par utilisateur) ; passer par `CartRepository` / `BankCardRepository`. Fait (`e8692c6`) : 3 158 tests verts, ITs Cart/Order/BankCard/UserRegistration verts.
+- [x] `GorseSyncTasklet` — synchronisation incrémentale sur `updatedAt` (filigrane) au lieu de `findAll` toutes les 15 min.
+- [x] `ProductRepository.findBestSellers` — ne compter que les commandes réellement vendues ; cache.
+- [x] Migration d'index : ajouts (stock, commande, paiement, notification ; l'avis est déjà couvert) et suppression des doublons. Fait : `2026-11-30-performance-indexes.sql`, idempotente, appliquée en local.
+- [x] Réglages Hibernate/JDBC : `open-in-view=false`, `default_batch_fetch_size`, `jdbc.batch_size`, `order_inserts/updates`, `rewriteBatchedStatements`.
+- [x] Tests après chaque sous-agent, mesure `performance_schema`, `progress.md`, commit.

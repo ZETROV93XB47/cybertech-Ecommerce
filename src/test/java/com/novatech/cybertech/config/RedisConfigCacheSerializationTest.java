@@ -1,5 +1,6 @@
 package com.novatech.cybertech.config;
 
+import com.novatech.cybertech.dto.data.BestSellerRanking;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.entities.enums.DiscountCalculationType;
 import org.junit.jupiter.api.Test;
@@ -13,8 +14,11 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
+import static com.novatech.cybertech.constants.CyberTechAppConstants.BEST_SELLERS_CACHE;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.DISCOUNT_CAMPAIGNS_CACHE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +32,7 @@ import static org.mockito.Mockito.mock;
 class RedisConfigCacheSerializationTest {
 
     private static final int TTL_SECONDS = 60;
+    private static final long BEST_SELLERS_TTL_SECONDS = 600;
 
     private final RedisConfig redisConfig = new RedisConfig();
     private final ObjectMapper redisObjectMapper = redisConfig.redisObjectMapper();
@@ -53,7 +58,7 @@ class RedisConfigCacheSerializationTest {
 
     @Test
     void discountCampaignsCacheReadsBackTheDiscountContextItWrote() {
-        final RedisCacheManager cacheManager = redisConfig.cacheManager(mock(RedisConnectionFactory.class), defaultConfig, TTL_SECONDS);
+        final RedisCacheManager cacheManager = redisConfig.cacheManager(mock(RedisConnectionFactory.class), defaultConfig, TTL_SECONDS, BEST_SELLERS_TTL_SECONDS);
         cacheManager.afterPropertiesSet(); // as the container does — registers the initial caches
         final RedisCacheConfiguration discountConfig = cacheManager.getCacheConfigurations().get(DISCOUNT_CAMPAIGNS_CACHE);
 
@@ -68,7 +73,7 @@ class RedisConfigCacheSerializationTest {
         final String formerPayload = "{\"discountKey\":\"BLACK_FRIDAY\",\"calculationType\":\"PERCENTAGE\","
                 + "\"percentage\":[\"java.math.BigDecimal\",20.00],\"fixedAmount\":null,\"minOrderAmount\":null,"
                 + "\"maxDiscountAmount\":null,\"startsAt\":null,\"endsAt\":null}";
-        final RedisCacheManager cacheManager = redisConfig.cacheManager(mock(RedisConnectionFactory.class), defaultConfig, TTL_SECONDS);
+        final RedisCacheManager cacheManager = redisConfig.cacheManager(mock(RedisConnectionFactory.class), defaultConfig, TTL_SECONDS, BEST_SELLERS_TTL_SECONDS);
         cacheManager.afterPropertiesSet();
         final SerializationPair<?> discountPair = cacheManager.getCacheConfigurations().get(DISCOUNT_CAMPAIGNS_CACHE).getValueSerializationPair();
 
@@ -83,5 +88,19 @@ class RedisConfigCacheSerializationTest {
         assertThatThrownBy(() -> roundTrip(defaultConfig.getValueSerializationPair(), blackFriday()))
                 .isInstanceOf(SerializationException.class)
                 .hasMessageContaining("@class");
+    }
+
+    @Test
+    void bestSellersCacheReadsBackTheRankingItWroteWithItsOwnTtl() {
+        final RedisCacheManager cacheManager = redisConfig.cacheManager(mock(RedisConnectionFactory.class), defaultConfig, TTL_SECONDS, BEST_SELLERS_TTL_SECONDS);
+        cacheManager.afterPropertiesSet();
+        final RedisCacheConfiguration bestSellersConfig = cacheManager.getCacheConfigurations().get(BEST_SELLERS_CACHE);
+        final BestSellerRanking ranking = new BestSellerRanking(List.of(42L, 7L, 3_000_000_000L), 2179L);
+
+        assertThat(bestSellersConfig).as("dedicated configuration for the %s cache", BEST_SELLERS_CACHE).isNotNull();
+        assertThat(bestSellersConfig.getTtlFunction().getTimeToLive(ranking, null)).isEqualTo(Duration.ofSeconds(BEST_SELLERS_TTL_SECONDS));
+        final Object readBack = roundTrip(bestSellersConfig.getValueSerializationPair(), ranking);
+        assertThat(readBack).isEqualTo(ranking);
+        assertThat(((BestSellerRanking) readBack).productIds()).allSatisfy(id -> assertThat(id).isInstanceOf(Long.class));
     }
 }
