@@ -4,14 +4,17 @@
 #-------------------------------------------------------------------------------#
 
 name: Qodana
+# Push only, like ci.yaml: no second run for the open develop_back -> master PR.
 on:
   workflow_dispatch:
-  pull_request:
   push:
     branches:
       - master
       - develop_back
-      - dev/develop
+
+concurrency:
+  group: qodana-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   qodana:
@@ -23,7 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: 'Qodana Scan'
         uses: JetBrains/qodana-action@v2025.3

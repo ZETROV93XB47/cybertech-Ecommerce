@@ -1,15 +1,15 @@
 name: Cybertech CI
 
+# Push only: with a PR open from develop_back to master, a pull_request trigger ran every
+# workflow a second time for the same commit. The PR still shows these push checks.
 on:
   push:
-    branches: [ "master", "develop_back", "dev/develop" ]
-  pull_request:
-    branches: [ "master", "develop_back", "dev/develop" ]
+    branches: [ "master", "develop_back" ]
   workflow_dispatch:
 
-# A new push on the same branch / PR cancels the run still in progress.
+# A new push on the same branch cancels the run still in progress.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
