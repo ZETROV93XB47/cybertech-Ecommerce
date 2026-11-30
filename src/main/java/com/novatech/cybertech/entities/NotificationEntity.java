@@ -23,7 +23,8 @@ import java.util.UUID;
 @Table(
         name = "notificationTable",
         indexes = {
-                @Index(name = "idx_notification_status", columnList = "status"),
+                // Redelivery batch: WHERE status = ? AND lastAttemptAt < ? ORDER BY lastAttemptAt.
+                @Index(name = "idx_notification_status_last_attempt", columnList = "status, lastAttemptAt"),
                 @Index(name = "idx_notification_order_uuid", columnList = "orderUuid"),
                 @Index(name = "idx_notification_type_status", columnList = "notificationType,status")
         }

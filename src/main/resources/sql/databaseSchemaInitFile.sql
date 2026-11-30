@@ -696,3 +696,15 @@ ALTER TABLE loyaltyTransactionTable
     ADD COLUMN returnRequestId BIGINT       NULL,
     ADD CONSTRAINT uk_loyalty_tx_return_request UNIQUE (returnRequestId),
     ADD CONSTRAINT fk_loyalty_tx_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE SET NULL;
+
+-- 2026-11-30 — Performance indexes (migrations/2026-11-30-performance-indexes.sql). paymentTable
+-- and notificationTable are not created by this file: Hibernate (ddl-auto=update) creates their
+-- indexes from the entities.
+ALTER TABLE stockTable
+    ADD INDEX idx_stock_status_created (reservationStatus, createdAt);
+
+ALTER TABLE orderTable
+    ADD INDEX idx_order_user_date (userId, orderDate);
+
+ALTER TABLE discount_campaign
+    DROP INDEX idx_discount_campaign_type;

@@ -21,10 +21,13 @@ import java.util.UUID;
 @AllArgsConstructor
 @Table(
         name = "stockTable",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"order_uuid", "product_uuid"}),
+        // Named like databaseSchemaInitFile.sql: unnamed, Hibernate added a second identical unique
+        // index next to it. It also serves WHERE order_uuid = ? (left prefix), so no separate index.
+        uniqueConstraints = @UniqueConstraint(name = "UQ_ORDER_PRODUCT", columnNames = {"order_uuid", "product_uuid"}),
         indexes = {
-                @Index(name = "idx_stock_order_uuid", columnList = "order_uuid"),
-                @Index(name = "idx_stock_product_uuid", columnList = "product_uuid")
+                @Index(name = "idx_stock_product_uuid", columnList = "product_uuid"),
+                // Expired-reservation cleanup, every minute: WHERE reservationStatus = ? AND createdAt < ?
+                @Index(name = "idx_stock_status_created", columnList = "reservationStatus, createdAt")
         }
 )
 @ToString(callSuper = true)

@@ -28,7 +28,11 @@ import java.util.List;
 @AllArgsConstructor
 @Table(
         name = "orderTable",
-        indexes = @Index(name = "idx_order_status_date", columnList = "status, orderDate")
+        indexes = {
+                @Index(name = "idx_order_status_date", columnList = "status, orderDate"),
+                // A customer's orders, newest first; also the index of the userId foreign key.
+                @Index(name = "idx_order_user_date", columnList = "userId, orderDate")
+        }
 )
 @ToString(callSuper = true, exclude = {"userEntity", "orderItemEntities", "paymentAttempts"})
 @EqualsAndHashCode(callSuper = true, exclude = {"userEntity", "orderItemEntities", "paymentAttempts"})

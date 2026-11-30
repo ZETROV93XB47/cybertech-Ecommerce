@@ -17,7 +17,6 @@ import java.time.LocalDateTime;
 @Table(
         name = "discount_campaign",
         indexes = {
-                @Index(name = "idx_discount_campaign_type", columnList = "discountType"),
                 @Index(name = "idx_discount_campaign_enabled", columnList = "enabled")
         }
 )

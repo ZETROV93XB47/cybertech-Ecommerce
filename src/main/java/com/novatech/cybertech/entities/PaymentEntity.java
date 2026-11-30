@@ -17,7 +17,9 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 @Table(
         name = "paymentTable",
-        uniqueConstraints = @UniqueConstraint(name = "uk_payment_idempotency", columnNames = "idempotencyKey")
+        uniqueConstraints = @UniqueConstraint(name = "uk_payment_idempotency", columnNames = "idempotencyKey"),
+        // Stripe webhook and payment outbox look payments up by PaymentIntent id.
+        indexes = @Index(name = "idx_payment_stripe_payment_id", columnList = "stripePaymentID")
 )
 @ToString(callSuper = true, exclude = {"orderEntity", "originalPayment"})
 public class PaymentEntity extends BaseEntity<Long> {
