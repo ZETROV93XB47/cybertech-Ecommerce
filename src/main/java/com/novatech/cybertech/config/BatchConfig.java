@@ -19,6 +19,7 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.GORSE_SYNC_
 import static com.novatech.cybertech.constants.CyberTechAppConstants.KEYCLOAK_OUTBOX_RECONCILIATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RECOMMENDATION_DIGEST_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_POINTS_EXPIRATION_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.PAYMENT_OUTBOX_RECOVERY_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.STOCK_ALERT_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
@@ -40,6 +41,7 @@ public class BatchConfig {
     private static final String DELIVER_SHIPPED_ORDERS_TASKLET = "DeliverShippedOrdersTasklet";
     private static final String LOYALTY_POINTS_EXPIRATION_TASKLET = "LoyaltyPointsExpirationTasklet";
     private static final String RECEIVE_APPROVED_RETURNS_TASKLET = "ReceiveApprovedReturnsTasklet";
+    private static final String PAYMENT_OUTBOX_RECOVERY_TASKLET = "PaymentOutboxRecoveryTasklet";
 
     private final JobRepository jobRepository;
     private final PlatformTransactionManager platformTransactionManager;
@@ -57,6 +59,7 @@ public class BatchConfig {
     private final DeliverShippedOrdersTasklet deliverShippedOrdersTasklet;
     private final LoyaltyPointsExpirationTasklet loyaltyPointsExpirationTasklet;
     private final ReceiveApprovedReturnsTasklet receiveApprovedReturnsTasklet;
+    private final PaymentOutboxRecoveryTasklet paymentOutboxRecoveryTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
     private int schedulerPoolSize;
@@ -228,6 +231,21 @@ public class BatchConfig {
     public Step receiveApprovedReturnsStep() {
         return new StepBuilder(RECEIVE_APPROVED_RETURNS_TASKLET, jobRepository)
                 .tasklet(receiveApprovedReturnsTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(PAYMENT_OUTBOX_RECOVERY_JOB)
+    public Job paymentOutboxRecoveryJob() {
+        return new JobBuilder(PAYMENT_OUTBOX_RECOVERY_JOB, jobRepository)
+                .start(paymentOutboxRecoveryStep())
+                .build();
+    }
+
+    @Bean(PAYMENT_OUTBOX_RECOVERY_TASKLET)
+    public Step paymentOutboxRecoveryStep() {
+        return new StepBuilder(PAYMENT_OUTBOX_RECOVERY_TASKLET, jobRepository)
+                .tasklet(paymentOutboxRecoveryTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

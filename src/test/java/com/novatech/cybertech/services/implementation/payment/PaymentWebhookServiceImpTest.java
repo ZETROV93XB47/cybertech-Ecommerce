@@ -1,9 +1,11 @@
 package com.novatech.cybertech.services.implementation.payment;
 
+import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.ProcessedWebhookEventEntity;
 import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
+import com.novatech.cybertech.entities.enums.PaymentOutboxEventType;
 import com.novatech.cybertech.events.PaymentFailedEvent;
 import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
@@ -13,6 +15,7 @@ import com.novatech.cybertech.fixtures.builders.PaymentEntityBuilder;
 import com.novatech.cybertech.fixtures.support.stubs.StripeEventBuilder;
 import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.ProcessedWebhookEventRepository;
+import com.novatech.cybertech.services.core.PaymentOutboxService;
 import com.novatech.cybertech.services.implementation.PaymentWebhookServiceImp;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
@@ -38,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -82,6 +86,9 @@ class PaymentWebhookServiceImpTest {
 
     @Mock
     private ProcessedWebhookEventRepository processedWebhookEventRepository;
+
+    @Mock
+    private PaymentOutboxService paymentOutboxService;
 
     @InjectMocks
     private PaymentWebhookServiceImp service;
@@ -272,7 +279,7 @@ class PaymentWebhookServiceImpTest {
 
             verify(processedWebhookEventRepository).existsByStripeEventId(event.getId());
             verifyNoMoreInteractions(processedWebhookEventRepository);
-            verifyNoInteractions(attemptRepository, eventPublisher);
+            verifyNoInteractions(attemptRepository, eventPublisher, paymentOutboxService);
         }
 
         @Test
@@ -291,7 +298,7 @@ class PaymentWebhookServiceImpTest {
             // Service short-circuits — no payment lookup, no event publish, no ledger write.
             verify(processedWebhookEventRepository).existsByStripeEventId(event.getId());
             verifyNoMoreInteractions(processedWebhookEventRepository);
-            verifyNoInteractions(attemptRepository, eventPublisher);
+            verifyNoInteractions(attemptRepository, eventPublisher, paymentOutboxService);
         }
 
         @Test
@@ -307,7 +314,7 @@ class PaymentWebhookServiceImpTest {
 
             service.handleEvent(event, payload);
 
-            verifyNoInteractions(attemptRepository, eventPublisher);
+            verifyNoInteractions(attemptRepository, eventPublisher, paymentOutboxService);
         }
 
         @Test
@@ -323,7 +330,7 @@ class PaymentWebhookServiceImpTest {
             // Existence check ran, but the save() to seal the dedup ledger MUST NOT run.
             verify(processedWebhookEventRepository).existsByStripeEventId(event.getId());
             verify(processedWebhookEventRepository, never()).save(any());
-            verifyNoInteractions(attemptRepository, eventPublisher);
+            verifyNoInteractions(attemptRepository, eventPublisher, paymentOutboxService);
         }
 
         @Test
@@ -370,14 +377,38 @@ class PaymentWebhookServiceImpTest {
             final PaymentEntity row = paymentRow(stripePaymentId, order, PaymentAttemptStatus.PROCESSING);
             when(attemptRepository.findByStripePaymentID(stripePaymentId)).thenReturn(Optional.of(row));
             when(attemptRepository.save(any(PaymentEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+            final UUID outboxUuid = UUID.randomUUID();
+            when(paymentOutboxService.recordPending(eq(PaymentOutboxEventType.SUCCEEDED), eq(event.getId()), any())).thenReturn(outboxUuid);
 
             service.handleEvent(event, payload);
 
             assertThat(row.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
             assertThat(row.getProviderEventId()).isEqualTo(event.getId());
 
-            verify(eventPublisher).publishEvent(any(PaymentSucceededEvent.class));
+            final ArgumentCaptor<PaymentSucceededEvent> published = ArgumentCaptor.forClass(PaymentSucceededEvent.class);
+            verify(eventPublisher).publishEvent(published.capture());
+            assertThat(published.getValue().getOutboxUuid()).isEqualTo(outboxUuid);
             verifyNoMoreInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("the outcome is written to the payment outbox with the order uuid and PaymentIntent of the event")
+        void succeededOutcomeIsRecordedInTheOutbox() {
+            final String stripePaymentId = "pi_success_outbox";
+            final OrderEntity order = OrderEntityBuilder.aValidOrder();
+            final String payload = paymentIntentSucceededJson(stripePaymentId, order.getUuid(), "idem-o");
+            final Event event = toEvent(payload);
+            when(processedWebhookEventRepository.existsByStripeEventId(event.getId())).thenReturn(false);
+            when(attemptRepository.findByStripePaymentID(stripePaymentId)).thenReturn(Optional.of(paymentRow(stripePaymentId, order, PaymentAttemptStatus.PROCESSING)));
+            when(attemptRepository.save(any(PaymentEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            service.handleEvent(event, payload);
+
+            final ArgumentCaptor<StripeWebhookEventDto> dto =
+                    ArgumentCaptor.forClass(StripeWebhookEventDto.class);
+            verify(paymentOutboxService).recordPending(eq(PaymentOutboxEventType.SUCCEEDED), eq(event.getId()), dto.capture());
+            assertThat(dto.getValue().getData().getPaymentIntentPayload().getId()).isEqualTo(stripePaymentId);
+            assertThat(dto.getValue().getData().getPaymentIntentPayload().getMetadata()).containsEntry("order_uuid", order.getUuid().toString());
         }
 
         @Test
@@ -390,7 +421,7 @@ class PaymentWebhookServiceImpTest {
 
             service.handleEvent(event, payload);
 
-            verifyNoInteractions(attemptRepository, eventPublisher);
+            verifyNoInteractions(attemptRepository, eventPublisher, paymentOutboxService);
             verify(processedWebhookEventRepository, never()).save(any());
         }
 
@@ -408,7 +439,7 @@ class PaymentWebhookServiceImpTest {
                     .isInstanceOf(PaymentNotFoundException.class)
                     .hasMessageContaining(stripePaymentId);
 
-            verifyNoInteractions(eventPublisher);
+            verifyNoInteractions(eventPublisher, paymentOutboxService);
             verify(processedWebhookEventRepository, never()).save(any());
         }
     }
@@ -435,6 +466,7 @@ class PaymentWebhookServiceImpTest {
 
             assertThat(row.getStatus()).isEqualTo(PaymentAttemptStatus.FAILED);
             assertThat(row.getProviderEventId()).isEqualTo(event.getId());
+            verify(paymentOutboxService).recordPending(eq(PaymentOutboxEventType.FAILED), eq(event.getId()), any());
             verify(eventPublisher).publishEvent(any(PaymentFailedEvent.class));
         }
 
@@ -457,6 +489,7 @@ class PaymentWebhookServiceImpTest {
             assertThat(row.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
             verify(attemptRepository, never()).save(any());
             verify(eventPublisher, never()).publishEvent(any());
+            verifyNoInteractions(paymentOutboxService);
             verify(processedWebhookEventRepository, times(1)).save(any(ProcessedWebhookEventEntity.class));
         }
 
@@ -474,7 +507,7 @@ class PaymentWebhookServiceImpTest {
                     .isInstanceOf(PaymentNotFoundException.class)
                     .hasMessageContaining(stripePaymentId);
 
-            verifyNoInteractions(eventPublisher);
+            verifyNoInteractions(eventPublisher, paymentOutboxService);
             verify(processedWebhookEventRepository, never()).save(any());
         }
     }
@@ -501,6 +534,7 @@ class PaymentWebhookServiceImpTest {
             service.handleEvent(event, payload);
 
             verify(eventPublisher).publishEvent(any(PaymentRefundedEvent.class));
+            verify(paymentOutboxService).recordPending(eq(PaymentOutboxEventType.REFUNDED), eq(event.getId()), any());
             verify(attemptRepository, never()).findByStripePaymentID(anyString());
             verify(attemptRepository, never()).save(any(PaymentEntity.class));
             // The refund path does NOT publish PaymentSucceededEvent

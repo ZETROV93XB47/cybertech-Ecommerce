@@ -2,6 +2,7 @@ package com.novatech.cybertech.listener;
 
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.services.core.StockService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.connection.Message;
@@ -40,13 +41,16 @@ public class RedisExpirationListener extends KeyExpirationEventMessageListener {
 
     private final OrderRepository orderRepository;
     private final StockService stockService;
+    private final PaymentAttemptRepository paymentAttemptRepository;
 
     public RedisExpirationListener(RedisMessageListenerContainer container,
                                    OrderRepository orderRepository,
-                                   StockService stockService) {
+                                   StockService stockService,
+                                   PaymentAttemptRepository paymentAttemptRepository) {
         super(container);
         this.orderRepository = orderRepository;
         this.stockService = stockService;
+        this.paymentAttemptRepository = paymentAttemptRepository;
     }
 
     /**
@@ -59,6 +63,9 @@ public class RedisExpirationListener extends KeyExpirationEventMessageListener {
      *       {@link IllegalArgumentException} swallowed by the listener container.</li>
      *   <li>Order already paid (the webhook won the race with the TTL): commit the stock instead
      *       of releasing it, otherwise the same units could be sold twice.</li>
+     *   <li>Order not PAID yet but its latest payment succeeded (payment outcome still pending in
+     *       the payment outbox, or webhook not arrived): the DB reservation is kept ACTIVE for the
+     *       PAID transition to commit. Releasing it left a charged order with no stock held.</li>
      * </ul>
      *
      * @param message the Redis message whose body is the expired key
@@ -86,6 +93,10 @@ public class RedisExpirationListener extends KeyExpirationEventMessageListener {
         if (alreadyPaid) {
             log.warn("Reservation for order {} expired but the order is already paid — committing stock instead of releasing it.", orderUuid);
             stockService.commitStock(orderUuid);
+            return;
+        }
+        if (paymentAttemptRepository.isLatestPaymentCaptured(orderUuid)) {
+            log.warn("Reservation for order {} expired but its payment succeeded (order not PAID yet) — reservation kept for the PAID transition.", orderUuid);
             return;
         }
 

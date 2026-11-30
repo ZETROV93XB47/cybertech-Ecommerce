@@ -4,12 +4,14 @@ import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.ProcessedWebhookEventEntity;
 import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
+import com.novatech.cybertech.entities.enums.PaymentOutboxEventType;
 import com.novatech.cybertech.events.PaymentFailedEvent;
 import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
 import com.novatech.cybertech.exceptions.PaymentNotFoundException;
 import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.ProcessedWebhookEventRepository;
+import com.novatech.cybertech.services.core.PaymentOutboxService;
 import com.novatech.cybertech.services.core.PaymentWebhookService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.stripe.exception.EventDataObjectDeserializationException;
@@ -28,6 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.Set;
+import java.util.UUID;
 
 import static com.novatech.cybertech.constants.CyberTechAppConstants.STRIPE_METADATA_ORDER_UUID;
 
@@ -55,6 +58,12 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.STRIPE_META
  * forwards the payments of other integrations. A payment event without our {@code order_uuid}
  * metadata was not created by this application: it is logged at WARN and ignored (no ledger row).
  *
+ * <p><b>Transactional outbox</b>: each handled outcome is also written to the payment outbox
+ * ({@link PaymentOutboxService#recordPending}) in this same transaction, and the published event
+ * carries the row uuid. Stripe gets its 200 only once the outcome is durable: the AFTER_COMMIT
+ * listener applies the row at once, and {@code PaymentOutboxRecoveryTasklet} applies it later if
+ * the listener never ran or failed (see {@code docs/payment-outbox.md}).
+ *
  * <p><b>Terminal-state guard</b>: out-of-order Stripe deliveries (e.g. SUCCESS then a
  * delayed FAILED for the same {@code pi_*}) MUST NOT regress a payment row from SUCCESS to FAILED.
  * The failure handler short-circuits in that case.
@@ -72,6 +81,7 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentAttemptRepository attemptRepository;
     private final ProcessedWebhookEventRepository processedWebhookEventRepository;
+    private final PaymentOutboxService paymentOutboxService;
     // Use the Spring-managed Jackson 3 ObjectMapper instead of instantiating a new one — avoids losing global module config (Java time, custom serializers) and is cheaper than per-call construction
     private final ObjectMapper objectMapper;
 
@@ -189,7 +199,8 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
         final String stripePaymentID = intent.getId();
         updatePaymentStatusGuarded(stripePaymentID, PaymentAttemptStatus.SUCCESS, event.getId());
 
-        eventPublisher.publishEvent(new PaymentSucceededEvent(dto));
+        final UUID outboxUuid = paymentOutboxService.recordPending(PaymentOutboxEventType.SUCCEEDED, event.getId(), dto);
+        eventPublisher.publishEvent(new PaymentSucceededEvent(dto, outboxUuid));
     }
 
     /**
@@ -221,7 +232,8 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
         attemptRepository.save(existing);
         log.info("Payment updated: stripePaymentID={}, status={}", stripePaymentID, PaymentAttemptStatus.FAILED);
 
-        eventPublisher.publishEvent(new PaymentFailedEvent(dto));
+        final UUID outboxUuid = paymentOutboxService.recordPending(PaymentOutboxEventType.FAILED, event.getId(), dto);
+        eventPublisher.publishEvent(new PaymentFailedEvent(dto, outboxUuid));
     }
 
     /**
@@ -245,7 +257,8 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
         final Charge charge = (Charge) deserializeDataObject(event);
         log.info("Charge refunded: stripePaymentID={}, amountRefunded={}", charge.getPaymentIntent(), charge.getAmountRefunded());
 
-        eventPublisher.publishEvent(new PaymentRefundedEvent(dto));
+        final UUID outboxUuid = paymentOutboxService.recordPending(PaymentOutboxEventType.REFUNDED, event.getId(), dto);
+        eventPublisher.publishEvent(new PaymentRefundedEvent(dto, outboxUuid));
     }
 
     /**

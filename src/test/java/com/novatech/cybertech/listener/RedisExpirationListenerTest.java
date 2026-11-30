@@ -4,6 +4,7 @@ import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.services.core.StockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,12 +42,14 @@ class RedisExpirationListenerTest {
     private OrderRepository orderRepository;
     @Mock
     private StockService stockService;
+    @Mock
+    private PaymentAttemptRepository paymentAttemptRepository;
 
     private RedisExpirationListener listener;
 
     @BeforeEach
     void setUp() {
-        listener = new RedisExpirationListener(container, orderRepository, stockService);
+        listener = new RedisExpirationListener(container, orderRepository, stockService, paymentAttemptRepository);
     }
 
     private static OrderEntity orderWithStatus(UUID orderUuid, OrderStatus status) {
@@ -67,6 +70,23 @@ class RedisExpirationListenerTest {
 
         verify(stockService).expireReservation(orderUuid);
         verify(stockService, never()).commitStock(any());
+    }
+
+    /**
+     * The payment succeeded but the order is not PAID yet (payment outcome still pending in the
+     * outbox, webhook late): expiring the reservation used to leave a charged order with no stock
+     * held. It is kept for the PAID transition to commit.
+     */
+    @Test
+    void onMessage_unpaidOrderWithCapturedPayment_keepsTheReservation() {
+        UUID orderUuid = UUID.randomUUID();
+        when(orderRepository.findByUuid(orderUuid))
+                .thenReturn(Optional.of(orderWithStatus(orderUuid, OrderStatus.AWAITING_PAYMENT)));
+        when(paymentAttemptRepository.isLatestPaymentCaptured(orderUuid)).thenReturn(true);
+
+        listener.onMessage(messageOf(RESERVATION_KEY_PREFIX + orderUuid), null);
+
+        verifyNoInteractions(stockService);
     }
 
     @Test

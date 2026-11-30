@@ -8,6 +8,7 @@ import com.novatech.cybertech.entities.enums.ReservationStatus;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.StockEntityBuilder;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.StockRepository;
 import com.novatech.cybertech.services.core.StockService;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +64,9 @@ class CleanUpExpiredStockReservationsTaskletTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private PaymentAttemptRepository paymentAttemptRepository;
 
     @InjectMocks
     private CleanUpExpiredStockReservationsTasklet tasklet;
@@ -222,6 +226,31 @@ class CleanUpExpiredStockReservationsTaskletTest {
 
             verify(stockService).commitStock(orderUuid);
             verify(stockService, never()).releaseStock(any());
+        }
+
+        /**
+         * The window the lost-payment-confirmation bug created: the customer was charged (latest
+         * payment SUCCESS) but the order is still AWAITING_PAYMENT, its outcome pending in the
+         * payment outbox. Releasing the reservation would let the units be sold twice; the PAID
+         * transition commits it instead.
+         */
+        @Test
+        @DisplayName("payment captured but order not PAID yet → reservation kept (neither released nor committed)")
+        void capturedPaymentOfUnpaidOrder_keepsTheReservation() throws Exception {
+            final UUID charged = UUID.randomUUID();
+            final UUID unpaid = UUID.randomUUID();
+            stubNotYetPaid(charged);
+            stubNotYetPaid(unpaid);
+            when(paymentAttemptRepository.isLatestPaymentCaptured(charged)).thenReturn(true);
+            when(paymentAttemptRepository.isLatestPaymentCaptured(unpaid)).thenReturn(false);
+            when(stockRepository.findByReservationStatusAndCreatedAtBefore(eq(ReservationStatus.ACTIVE), any(LocalDateTime.class)))
+                    .thenReturn(List.of(stockFor(charged), stockFor(unpaid)));
+
+            tasklet.execute(stepContribution, stepArguments);
+
+            verify(stockService, never()).releaseStock(charged);
+            verify(stockService, never()).commitStock(any());
+            verify(stockService).releaseStock(unpaid);
         }
     }
 

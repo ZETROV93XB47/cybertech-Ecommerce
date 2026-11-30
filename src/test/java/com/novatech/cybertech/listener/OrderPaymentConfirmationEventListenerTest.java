@@ -6,6 +6,7 @@ import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
 import com.novatech.cybertech.fixtures.dto.PaymentDtoFixtures;
 import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.PaymentOutboxService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,14 +29,15 @@ import static org.mockito.Mockito.verify;
  * <p>The listener is now a thin {@code @Retryable}/{@code @TransactionalEventListener} wrapper —
  * all business logic (state guards, stock side-effects, write ordering) moved to
  * {@link OrderPaymentConfirmationTransactionalDelegate}, tested in
- * {@code OrderPaymentConfirmationTransactionalDelegateImpTest}. This class only verifies
- * delegation and that the annotations survived the refactor.
+ * {@code OrderPaymentConfirmationTransactionalDelegateImpTest}, reached through the payment outbox
+ * ({@link PaymentOutboxService#process}, which applies the row carried by the event and marks it
+ * DONE). This class only verifies delegation and that the annotations survived the refactor.
  */
 @ExtendWith(MockitoExtension.class)
 class OrderPaymentConfirmationEventListenerTest {
 
     @Mock
-    private OrderPaymentConfirmationTransactionalDelegate delegate;
+    private PaymentOutboxService paymentOutboxService;
 
     @InjectMocks
     private OrderPaymentConfirmationEventListener listener;
@@ -47,30 +49,33 @@ class OrderPaymentConfirmationEventListenerTest {
     }
 
     @Test
-    void handlePaymentSuccess_delegatesToTransactionalDelegate() {
-        final PaymentSucceededEvent event = new PaymentSucceededEvent(eventForOrder(UUID.randomUUID()));
+    void handlePaymentSuccess_processesTheOutboxRowOfTheEvent() {
+        final UUID outboxUuid = UUID.randomUUID();
+        final PaymentSucceededEvent event = new PaymentSucceededEvent(eventForOrder(UUID.randomUUID()), outboxUuid);
 
         listener.handlePaymentSuccess(event);
 
-        verify(delegate).handlePaymentSuccessWithinTransaction(event);
+        verify(paymentOutboxService).process(outboxUuid);
     }
 
     @Test
-    void handlePaymentFailed_delegatesToTransactionalDelegate() {
-        final PaymentFailedEvent event = new PaymentFailedEvent(eventForOrder(UUID.randomUUID()));
+    void handlePaymentFailed_processesTheOutboxRowOfTheEvent() {
+        final UUID outboxUuid = UUID.randomUUID();
+        final PaymentFailedEvent event = new PaymentFailedEvent(eventForOrder(UUID.randomUUID()), outboxUuid);
 
         listener.handlePaymentFailed(event);
 
-        verify(delegate).handlePaymentFailedWithinTransaction(event);
+        verify(paymentOutboxService).process(outboxUuid);
     }
 
     @Test
-    void handleRefund_delegatesToTransactionalDelegate() {
-        final PaymentRefundedEvent event = new PaymentRefundedEvent(eventForOrder(UUID.randomUUID()));
+    void handleRefund_processesTheOutboxRowOfTheEvent() {
+        final UUID outboxUuid = UUID.randomUUID();
+        final PaymentRefundedEvent event = new PaymentRefundedEvent(eventForOrder(UUID.randomUUID()), outboxUuid);
 
         listener.handleRefund(event);
 
-        verify(delegate).handleRefundWithinTransaction(event);
+        verify(paymentOutboxService).process(outboxUuid);
     }
 
     // ---------- annotation contracts ----------

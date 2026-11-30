@@ -7,6 +7,7 @@ import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
 import com.novatech.cybertech.exceptions.PaymentNotFoundException;
 import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.PaymentOutboxService;
 import com.novatech.cybertech.services.core.StockService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +46,13 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.APPLICATION
  * required for both {@code @Retryable} and {@code @Transactional} to actually fire on every
  * attempt), absorbs that race instead of silently dropping the payment confirmation.
  *
+ * <p>WHY through {@link PaymentOutboxService#process}: the webhook recorded the outcome in the
+ * payment outbox, in its own transaction, and the event carries the row uuid. Applying the row
+ * marks it DONE in the same transaction as the order change; if this listener never runs (JVM
+ * crash, executor rejection) or fails, the row stays PENDING and
+ * {@code PaymentOutboxRecoveryTasklet} applies it later — Stripe never redelivers an event it got
+ * a 200 for. A non-retryable failure is recorded on the row (attempts, lastError, backoff).
+ *
  * <p>Missing {@code order_uuid} metadata is translated to a domain-level
  * {@link PaymentNotFoundException} by the delegate instead of a raw NPE.
  */
@@ -53,26 +61,26 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.APPLICATION
 @RequiredArgsConstructor
 public class OrderPaymentConfirmationEventListener {
 
-    private final OrderPaymentConfirmationTransactionalDelegate delegate;
+    private final PaymentOutboxService paymentOutboxService;
 
     @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
     @Retryable(retryFor = OptimisticLockingFailureException.class, maxAttempts = 3, backoff = @Backoff(delay = 50))
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePaymentSuccess(final PaymentSucceededEvent event) {
-        delegate.handlePaymentSuccessWithinTransaction(event);
+        paymentOutboxService.process(event.getOutboxUuid());
     }
 
     @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
     @Retryable(retryFor = OptimisticLockingFailureException.class, maxAttempts = 3, backoff = @Backoff(delay = 50))
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handlePaymentFailed(final PaymentFailedEvent event) {
-        delegate.handlePaymentFailedWithinTransaction(event);
+        paymentOutboxService.process(event.getOutboxUuid());
     }
 
     @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
     @Retryable(retryFor = OptimisticLockingFailureException.class, maxAttempts = 3, backoff = @Backoff(delay = 50))
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleRefund(final PaymentRefundedEvent event) {
-        delegate.handleRefundWithinTransaction(event);
+        paymentOutboxService.process(event.getOutboxUuid());
     }
 }

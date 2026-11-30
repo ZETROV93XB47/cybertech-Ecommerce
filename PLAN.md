@@ -1,5 +1,10 @@
 # Plan
 
+- [ ] **Session du 2026-11-30 — Outbox Stripe, retours 2/3** (estimé ~2 h).
+  - [x] **Outbox Stripe** (`mvnw test` vert, `PaymentWebhookFlowIT` 16/16, démarrage `ddl-auto=validate` OK, migration `2026-11-30-payment-outbox.sql` passée en local ; 4 commandes locales bloquées remises en PAID par le rattrapage) : webhook `payment_intent.succeeded` / `payment_failed` / `charge.refunded` → ligne d'outbox écrite dans la même transaction que le statut du paiement ; job (ShedLock) qui applique les lignes en attente (commande PAID / stock libéré / remboursement) ; les listeners AFTER_COMMIT ne sont plus le seul chemin ; rattrapage des commandes déjà bloquées (paiement SUCCESS, commande pas PAID) ; vérifier que le nettoyage des réservations de stock ne libère pas le stock d'une commande payée ; tests + `PaymentWebhookFlowIT`.
+  - [ ] **Retours, session 2 sur 3** : inspection admin (`RECEIVED` → `ACCEPTED` / `REFUSED_AFTER_INSPECTION`), remboursement Stripe au prorata (remise/récompense, livraison si retour total), retrait des points gagnés, libération de l'usage de remise sur retour total, remise en stock, statut commande `RETURNED`/`REFUNDED`, notifications e-mail + push ; tests + `ReturnFlowIT`.
+  - [ ] `mvnw test` vert après chaque étape ; `progress.md` ; commits.
+
 - [x] **Session du 2026-11-28 — Docker Compose au démarrage, TVA (1/2), circuit de retour (1/3)** (estimé ~2 h).
   - [x] `spring-boot-docker-compose` : démarre la stack locale au lancement en profil `dev` (`application-dev.properties`, `start-only`), désactivé ailleurs ; MySQL ignoré par la détection (garde `spring.datasource.*`) ; montage du script d'init en chemin relatif. Vérifié : démarrage avec stack déjà lancée.
   - [x] **TVA, session 1 sur 2** (commit `e36610d`, `mvnw test` 2 793 / 0 échec / 17 ignorés, `OrderFlowIT` 19/19, migration passée en local) : taux par catégorie (20 % par défaut), prix catalogue TTC, TVA calculée après remise/récompense, livraison au taux du produit principal, ventilation par taux figée sur la commande ; devis + réponse commande ; migration + backfill ; tests unitaires + `OrderFlowIT`.

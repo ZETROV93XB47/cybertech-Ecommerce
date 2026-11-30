@@ -74,6 +74,8 @@ public class CyberTechAppConstants {
     public static final String LOYALTY_POINTS_EXPIRATION_JOB = "LOYALTY_POINTS_EXPIRATION_JOB";
     /** Simulated return transit: APPROVED returns become RECEIVED (ReceiveApprovedReturnsTasklet). */
     public static final String RETURNS_UPDATE_JOB = "RETURNS_UPDATE_JOB";
+    /** Stripe payment outcomes left PENDING in the payment outbox + orders stuck unpaid (PaymentOutboxRecoveryTasklet). */
+    public static final String PAYMENT_OUTBOX_RECOVERY_JOB = "PAYMENT_OUTBOX_RECOVERY_JOB";
     /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
     public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";

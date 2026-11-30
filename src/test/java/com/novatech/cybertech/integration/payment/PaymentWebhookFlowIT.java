@@ -1,12 +1,17 @@
 package com.novatech.cybertech.integration.payment;
 
 import com.novatech.cybertech.TestcontainersConfiguration;
+import com.novatech.cybertech.batch.base.BaseTasklet;
+import com.novatech.cybertech.batch.task.PaymentOutboxRecoveryTasklet;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
+import com.novatech.cybertech.entities.PaymentOutboxEntity;
 import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.entities.enums.OrderStatus;
+import com.novatech.cybertech.entities.enums.OutboxStatus;
 import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
+import com.novatech.cybertech.entities.enums.PaymentOutboxEventType;
 import com.novatech.cybertech.events.PaymentFailedEvent;
 import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
@@ -17,11 +22,19 @@ import com.novatech.cybertech.fixtures.support.stubs.StripeEventBuilder;
 import com.novatech.cybertech.repositories.NotificationRepository;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.PaymentAttemptRepository;
+import com.novatech.cybertech.repositories.PaymentOutboxRepository;
 import com.novatech.cybertech.repositories.UserRepository;
+import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.PaymentOutboxService;
 import lombok.extern.slf4j.Slf4j;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.job.JobInstance;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.step.StepContribution;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -29,15 +42,23 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -62,7 +83,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>Controller 200-ACKs non-retriable downstream failures.</li>
  *   <li>Controller returns 400 on signed-but-malformed JSON.</li>
  *   <li>{@code metadata.order_uuid} fixture key matches the listener.</li>
+ *   <li>Payment outbox: an outcome whose AFTER_COMMIT listener failed stays PENDING and is
+ *       applied by {@link PaymentOutboxRecoveryTasklet} (notification sent once); a row applied
+ *       twice, or concurrently, changes nothing the second time; an order stuck AWAITING_PAYMENT
+ *       with a SUCCESS payment and no outbox row is moved to PAID by the job's backfill.</li>
  * </ul>
+ *
+ * <p>The recovery job is off in the test profile and run by hand here; the grace delay and the
+ * retry backoff are 0 so that a row is due at once.
  */
 @Slf4j
 @Testcontainers
@@ -74,7 +102,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         // Production reads `stripe.webhook.secret` (with a dot) — matches the slice test as well.
         // The brief mentioned `stripe.webhook-secret`; using the actual production key is required.
-        "stripe.webhook.secret=" + PaymentWebhookFlowIT.WEBHOOK_SECRET
+        "stripe.webhook.secret=" + PaymentWebhookFlowIT.WEBHOOK_SECRET,
+        "cybertech.payment.outbox.grace-delay=0s",
+        "cybertech.payment.outbox.retry-backoff=0s"
 })
 class PaymentWebhookFlowIT {
 
@@ -100,6 +130,19 @@ class PaymentWebhookFlowIT {
 
     @Autowired
     private ApplicationEvents applicationEvents;
+
+    @Autowired
+    private PaymentOutboxRepository paymentOutboxRepository;
+
+    @Autowired
+    private PaymentOutboxService paymentOutboxService;
+
+    @Autowired
+    private PaymentOutboxRecoveryTasklet paymentOutboxRecoveryTasklet;
+
+    /** Real bean; a test makes it throw once to simulate the AFTER_COMMIT listener failing. */
+    @MockitoSpyBean
+    private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
 
     private UUID orderUuid;
     private String stripePaymentId;
@@ -481,6 +524,151 @@ class PaymentWebhookFlowIT {
         // refund look like a full one to every "amount paid" computation.
         final PaymentEntity reloaded = paymentAttemptRepository.findByStripePaymentID(stripePaymentId).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
+    }
+
+    // ---------------------------------------------------------------------------------
+    // 12) Payment outbox — listener failure, duplicate / concurrent processing, backfill
+    // ---------------------------------------------------------------------------------
+
+    /**
+     * The bug: the payment row was SUCCESS and the event sealed in the dedup ledger (Stripe got
+     * its 200 and never redelivers), but the listener failed — the order stayed AWAITING_PAYMENT
+     * forever. Now the outcome is in the outbox: the failure is recorded on the row, which the
+     * recovery job applies.
+     */
+    @Test
+    void listenerFailure_leavesTheOutboxRowPending_thenTheRecoveryJobPaysTheOrderAndNotifiesOnce() throws Exception {
+        doThrow(new IllegalStateException("simulated listener failure")).doCallRealMethod()
+                .when(paymentConfirmationDelegate).handlePaymentSuccessWithinTransaction(any());
+
+        postSigned(paymentIntentSucceededJson(stripePaymentId, orderUuid, idempotencyKey));
+
+        Awaitility.await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(200)).untilAsserted(() -> {
+            final PaymentOutboxEntity row = outboxRowOf(stripePaymentId);
+            assertThat(row.getStatus()).isEqualTo(OutboxStatus.PENDING);
+            assertThat(row.getAttempts()).isEqualTo(1);
+            assertThat(row.getLastError()).contains("simulated listener failure");
+        });
+        assertThat(orderRepository.findByUuid(orderUuid).orElseThrow().getStatus()).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+        assertThat(paymentAttemptRepository.findByStripePaymentID(stripePaymentId).orElseThrow().getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
+        assertThat(paymentConfirmations()).isZero();
+
+        runRecoveryJob();
+
+        final PaymentOutboxEntity applied = outboxRowOf(stripePaymentId);
+        assertThat(applied.getStatus()).isEqualTo(OutboxStatus.DONE);
+        assertThat(applied.getEventType()).isEqualTo(PaymentOutboxEventType.SUCCEEDED);
+        assertThat(applied.getProcessedAt()).isNotNull();
+        assertThat(orderRepository.findByUuid(orderUuid).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertPaymentConfirmationSentOnce();
+    }
+
+    /** A row applied by the listener, then again by the job and by hand: nothing changes the second time. */
+    @Test
+    void outboxRowProcessedTwice_hasNoSecondEffect() throws Exception {
+        postSigned(paymentIntentSucceededJson(stripePaymentId, orderUuid, idempotencyKey));
+        Awaitility.await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(200)).untilAsserted(() ->
+                assertThat(outboxRowOf(stripePaymentId).getStatus()).isEqualTo(OutboxStatus.DONE));
+        final OrderEntity paid = orderRepository.findByUuid(orderUuid).orElseThrow();
+        assertThat(paid.getStatus()).isEqualTo(OrderStatus.PAID);
+        final PaymentOutboxEntity done = outboxRowOf(stripePaymentId);
+
+        paymentOutboxService.process(done.getUuid());
+        runRecoveryJob();
+
+        final OrderEntity reloaded = orderRepository.findByUuid(orderUuid).orElseThrow();
+        assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(reloaded.getPaidAt()).isCloseTo(paid.getPaidAt(), within(1, ChronoUnit.MILLIS));
+        assertThat(reloaded.getVersion()).isEqualTo(paid.getVersion());
+        assertThat(outboxRowOf(stripePaymentId).getVersion()).isEqualTo(done.getVersion());
+        assertPaymentConfirmationSentOnce();
+    }
+
+    /** The listener and the job racing on the same PENDING row: the row lock lets only one of them apply it. */
+    @Test
+    void concurrentProcessingOfOnePendingRow_appliesItOnce() throws Exception {
+        doThrow(new IllegalStateException("simulated listener failure")).doCallRealMethod()
+                .when(paymentConfirmationDelegate).handlePaymentSuccessWithinTransaction(any());
+        postSigned(paymentIntentSucceededJson(stripePaymentId, orderUuid, idempotencyKey));
+        Awaitility.await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(200)).untilAsserted(() ->
+                assertThat(outboxRowOf(stripePaymentId).getAttempts()).isEqualTo(1));
+        final UUID rowUuid = outboxRowOf(stripePaymentId).getUuid();
+
+        CompletableFuture.allOf(
+                CompletableFuture.runAsync(() -> paymentOutboxService.process(rowUuid)),
+                CompletableFuture.runAsync(() -> paymentOutboxService.process(rowUuid))).join();
+
+        final PaymentOutboxEntity row = outboxRowOf(stripePaymentId);
+        assertThat(row.getStatus()).isEqualTo(OutboxStatus.DONE);
+        assertThat(row.getAttempts()).as("the losing thread found the row DONE: no failure recorded").isEqualTo(1);
+        assertThat(orderRepository.findByUuid(orderUuid).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertPaymentConfirmationSentOnce();
+    }
+
+    /**
+     * An order stuck before the outbox existed (or whose webhook never came): payment SUCCESS,
+     * order AWAITING_PAYMENT, no outbox row. The job's backfill pass moves it to PAID through the
+     * same delegate path, keyed backfill_&lt;pi&gt;, and the customer is notified once.
+     */
+    @Test
+    void stuckOrderWithCapturedPaymentAndNoOutboxRow_isMovedToPaidByTheBackfill() {
+        final PaymentEntity payment = paymentAttemptRepository.findByStripePaymentID(stripePaymentId).orElseThrow();
+        payment.setStatus(PaymentAttemptStatus.SUCCESS);
+        paymentAttemptRepository.save(payment);
+
+        runRecoveryJob();
+
+        final PaymentOutboxEntity row = outboxRowOf(stripePaymentId);
+        assertThat(row.getStripeEventId()).isEqualTo("backfill_" + stripePaymentId);
+        assertThat(row.getStatus()).isEqualTo(OutboxStatus.DONE);
+        assertThat(row.getOrderUuid()).isEqualTo(orderUuid.toString());
+        final OrderEntity reloaded = orderRepository.findByUuid(orderUuid).orElseThrow();
+        assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(reloaded.getPaidAt()).isNotNull();
+        assertPaymentConfirmationSentOnce();
+
+        // A second run finds nothing left to recover for this order.
+        runRecoveryJob();
+        assertThat(paymentOutboxRepository.findAll()).filteredOn(r -> stripePaymentId.equals(r.getStripeObjectId())).hasSize(1);
+    }
+
+    private void postSigned(final String payload) throws Exception {
+        final StripeEventBuilder.Signed signed = StripeEventBuilder.signedPayloadNow(WEBHOOK_SECRET, payload);
+        mockMvc.perform(post(STRIPE_WEBHOOK_ENDPOINT)
+                        .header(STRIPE_SIGNATURE_HEADER, signed.header())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(signed.payload()))
+                .andExpect(status().isOk());
+    }
+
+    private PaymentOutboxEntity outboxRowOf(final String paymentIntentId) {
+        final List<PaymentOutboxEntity> rows = paymentOutboxRepository.findAll().stream()
+                .filter(r -> paymentIntentId.equals(r.getStripeObjectId()))
+                .toList();
+        assertThat(rows).as("one payment-outbox row for %s", paymentIntentId).hasSize(1);
+        return rows.getFirst();
+    }
+
+    private void runRecoveryJob() {
+        final StepExecution stepExecution = new StepExecution("paymentOutboxRecoveryStep",
+                new JobExecution(1L, new JobInstance(1L, "PAYMENT_OUTBOX_RECOVERY_JOB"), new JobParameters()));
+        paymentOutboxRecoveryTasklet.execute(new StepContribution(stepExecution),
+                new BaseTasklet.StepArguments("PAYMENT_OUTBOX_RECOVERY_JOB", LocalDateTime.now(), new JobParameters(), stepExecution));
+    }
+
+    /** Exactly one PAYMENT_CONFIRMATION notification for the order, and no second one shows up later. */
+    private void assertPaymentConfirmationSentOnce() {
+        Awaitility.await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(250)).untilAsserted(() ->
+                assertThat(paymentConfirmations()).isEqualTo(1L));
+        Awaitility.await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(paymentConfirmations()).isEqualTo(1L));
+    }
+
+    private long paymentConfirmations() {
+        return notificationRepository.findAll().stream()
+                .filter(n -> orderUuid.equals(n.getOrderUuid()))
+                .filter(n -> n.getNotificationType() == NotificationType.PAYMENT_CONFIRMATION)
+                .count();
     }
 
     // ===== JSON helpers — minimal Stripe-compatible event envelopes ===================

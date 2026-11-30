@@ -5,6 +5,7 @@ import com.novatech.cybertech.entities.StockEntity;
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.enums.ReservationStatus;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.StockRepository;
 import com.novatech.cybertech.services.core.StockService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,10 @@ import java.util.stream.Collectors;
  * {@code stockRepository.findAll()} and filter in memory; it now uses the dedicated
  * {@link StockRepository#findByReservationStatusAndCreatedAtBefore} query for a tight
  * server-side filter.
+ *
+ * <p>An order whose latest payment is SUCCESS but which is not PAID yet (its payment-outbox row
+ * is still pending, or the webhook has not arrived) keeps its reservation: the customer has been
+ * charged, and releasing it would let the units be sold twice — the PAID transition commits it.
  */
 @Slf4j
 @Service
@@ -41,6 +46,7 @@ public class CleanUpExpiredStockReservationsTasklet extends BaseTasklet {
     private final StockRepository stockRepository;
     private final StockService stockService;
     private final OrderRepository orderRepository;
+    private final PaymentAttemptRepository paymentAttemptRepository;
 
     /**
      * Runs the cleanup: queries ACTIVE reservations older than the 7-minute threshold and
@@ -82,6 +88,8 @@ public class CleanUpExpiredStockReservationsTasklet extends BaseTasklet {
             if (alreadyPaid) {
                 log.warn("Expired reservation for order {} but the order is already {} — committing stock instead of releasing it.", orderUuid, "PAID+");
                 stockService.commitStock(orderUuid);
+            } else if (paymentAttemptRepository.isLatestPaymentCaptured(orderUuid)) {
+                log.warn("Expired reservation for order {} kept: its payment succeeded but the order is not PAID yet (payment outcome pending).", orderUuid);
             } else {
                 // releaseStock handles DB row cleanup AND the Redis sentinel deletion.
                 stockService.releaseStock(orderUuid);

@@ -37,6 +37,13 @@ import java.util.UUID;
  * Transactional inner half of the payment-confirmation design. See
  * {@link OrderPaymentConfirmationTransactionalDelegate} for the full "why a separate bean /
  * why this write order" rationale.
+ *
+ * <p>{@link Propagation#REQUIRED} (was REQUIRES_NEW): the methods are called by
+ * {@code PaymentOutboxTransactionalDelegateImp#applyWithinTransaction}, whose transaction marks the
+ * payment-outbox row DONE — the order change and DONE must commit together, so that a crash in
+ * between can neither lose the outcome nor apply it twice. The {@code OrderPaymentConfirmedEvent}
+ * listeners (emails, push) fire AFTER_COMMIT of that transaction, on whichever thread applied the
+ * row (async listener or recovery job).
  */
 @Slf4j
 @Service
@@ -83,7 +90,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
      *                                  or no matching order exists
      */
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void handlePaymentSuccessWithinTransaction(final PaymentSucceededEvent event) {
 
         final UUID orderUuid = extractOrderUuid(OrderPaymentUtils.extractMetadata(event.getStripeEvent(), ORDER_UUID_METADATA_KEY));
@@ -126,7 +133,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
      *                                  order is not found
      */
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void handlePaymentFailedWithinTransaction(final PaymentFailedEvent event) {
         final UUID orderUuid = extractOrderUuid(OrderPaymentUtils.extractMetadata(event.getStripeEvent(), ORDER_UUID_METADATA_KEY));
         final OrderEntity order = orderRepository.findByUuid(orderUuid).orElseThrow(() -> new PaymentNotFoundException("Order not found for uuid : " + orderUuid));
@@ -164,7 +171,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
      *                                  order is not found
      */
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void handleRefundWithinTransaction(final PaymentRefundedEvent event) {
         final UUID orderUuid = extractOrderUuid(OrderPaymentUtils.extractMetadata(event.getStripeEvent(), ORDER_UUID_METADATA_KEY));
         final OrderEntity order = orderRepository.findByUuid(orderUuid).orElseThrow(() -> new PaymentNotFoundException("Order not found for uuid : " + orderUuid));

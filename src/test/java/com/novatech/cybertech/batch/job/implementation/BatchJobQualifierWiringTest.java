@@ -12,6 +12,7 @@ import java.util.List;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.CLEAN_UP_EXPIRED_STOCK_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.GORSE_SYNC_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.KEYCLOAK_OUTBOX_RECONCILIATION_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.PAYMENT_OUTBOX_RECOVERY_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURNS_UPDATE_JOB;
@@ -37,6 +38,7 @@ class BatchJobQualifierWiringTest {
         assertJobQualifier(RedeliverFailedNotificationsJobImp.class, REDELIVER_FAILED_NOTIFICATIONS_JOB);
         assertJobQualifier(KeycloakOutboxReconciliationJobImp.class, KEYCLOAK_OUTBOX_RECONCILIATION_JOB);
         assertJobQualifier(ReturnsUpdateJobImp.class, RETURNS_UPDATE_JOB);
+        assertJobQualifier(PaymentOutboxRecoveryJobImp.class, PAYMENT_OUTBOX_RECOVERY_JOB);
     }
 
     private static void assertJobQualifier(final Class<?> jobImp, final String expectedQualifier) {
