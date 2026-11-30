@@ -275,3 +275,24 @@ ce périmètre n'est pas demandé. Estimation initiale : 45 à 90 minutes, dans 
 - [x] Tests Maven ciblés (34 tests, 0 échec) et smoke RustFS : initialisation du bucket, policy publique, upload, GET anonyme avec CORS, suppression ; vérifier le volume Docker nommé `docker_rustfs_data` monté sur `/data`. Le conteneur n'a pas été redémarré pour ne pas interrompre RustFS déjà utilisé.
 - [x] Vérifier les références restantes à LocalStack : elles concernent uniquement Helm/Kubernetes, la configuration prod et l'historique.
 - [x] Mettre à jour `progress.md` ; valider `docker compose config --quiet` et `git diff --check`.
+
+
+## Montée Spring Boot 4.2.0 + session performance (2026-11-30)
+
+Estimation : montée Boot ~30 min ; performance ~1 h 30 (3 sous-agents séquentiels). Tient dans une session de 2 h.
+
+### Montée Boot 4.2.0 / Spring Cloud 2026.0.0
+- [x] Cause des ITs rouges : Boot 4.2 retire la fabrique de connexion pour `org.testcontainers.containers.MongoDBContainer` (Testcontainers 1.x) ; le pom mélangeait le cœur Testcontainers 2.0.5 (BOM Boot) et des modules 1.21.x.
+- [x] `pom.xml` — modules Testcontainers 2.x (`testcontainers-mysql`, `-mongodb`, `-elasticsearch`, `-junit-jupiter`) sans version, gérés par le BOM Boot.
+- [x] `TestcontainersConfiguration` — `org.testcontainers.mongodb.MongoDBContainer`, `org.testcontainers.mysql.MySQLContainer`.
+- [x] Contrôle de compatibilité Spring Cloud : 2026.0.0 cible Boot 4.2.x et le vérificateur est désactivé par défaut — aucune propriété à ajouter.
+- [x] `OrderFlowIT` vert (19/19).
+- [x] Suite unitaire complète + seuil JaCoCo (3 156 tests, 0 échec, 17 ignorés) ; démarrage en `ddl-auto=validate` OK.
+
+### Performance
+- [ ] `UserEntity` — retirer les `@OneToOne` non propriétaires `cartEntity` / `bankCardEntity` (chargés à chaque lecture d'utilisateur : 2 requêtes de plus par utilisateur) ; passer par `CartRepository` / `BankCardRepository`.
+- [ ] `GorseSyncTasklet` — synchronisation incrémentale sur `updatedAt` (filigrane) au lieu de `findAll` toutes les 15 min.
+- [ ] `ProductRepository.findBestSellers` — ne compter que les commandes réellement vendues ; cache.
+- [ ] Migration d'index : ajouts (stock, commande, avis, paiement, notification) et suppression des doublons.
+- [ ] Réglages Hibernate/JDBC : `open-in-view=false`, `default_batch_fetch_size`, `jdbc.batch_size`, `order_inserts/updates`, `rewriteBatchedStatements`.
+- [ ] Tests après chaque sous-agent, mesure `performance_schema`, `progress.md`, commit.

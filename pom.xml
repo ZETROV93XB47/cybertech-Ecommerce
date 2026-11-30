@@ -5,9 +5,9 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <!-- Keep on 4.0.x: Spring Cloud 2025.1.x only supports Boot 4.0.x — its compatibility
-             verifier refuses to start the context on 4.1.x. Bump together with spring-cloud.version. -->
-        <version>4.1.2</version>
+        <!-- Bump together with spring-cloud.version: each Spring Cloud release train targets one
+             Boot minor (2026.0.x -> Boot 4.2.x). -->
+        <version>4.2.0</version>
     </parent>
     <groupId>com.novatech.cybertech</groupId>
     <artifactId>Cybertech</artifactId>
@@ -29,7 +29,7 @@
     </scm>
     <properties>
         <java.version>26</java.version>
-        <spring-cloud.version>2025.1.4</spring-cloud.version>
+        <spring-cloud.version>2026.0.0</spring-cloud.version>
         <spring-restdocs.version>4.0.0</spring-restdocs.version>
         <org.mapstruct.version>1.6.3</org.mapstruct.version>
         <shedlock.version>6.6.0</shedlock.version>
@@ -96,8 +96,7 @@
 <!--        </dependency>-->
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>elasticsearch</artifactId>
-            <version>1.21.3</version>
+            <artifactId>testcontainers-elasticsearch</artifactId>
             <scope>test</scope>
         </dependency>
 
@@ -320,20 +319,17 @@
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>1.21.4</version>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>mysql</artifactId>
-            <version>1.21.4</version>
+            <artifactId>testcontainers-mysql</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>mongodb</artifactId>
-            <version>1.21.4</version>
+            <artifactId>testcontainers-mongodb</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
