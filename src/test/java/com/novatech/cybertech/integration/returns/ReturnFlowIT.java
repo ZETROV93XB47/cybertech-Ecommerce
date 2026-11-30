@@ -1,6 +1,36 @@
 package com.novatech.cybertech.integration.returns;
 
 import com.novatech.cybertech.TestcontainersConfiguration;
+import com.novatech.cybertech.dto.data.DiscountContext;
+import com.novatech.cybertech.dto.data.PaymentAttemptResult;
+import com.novatech.cybertech.dto.request.returns.ReturnInspectionRequestDto;
+import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
+import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
+import com.novatech.cybertech.entities.NotificationEntity;
+import com.novatech.cybertech.entities.PaymentEntity;
+import com.novatech.cybertech.entities.enums.NotificationType;
+import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
+import com.novatech.cybertech.entities.enums.PaymentType;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
+import com.novatech.cybertech.entities.enums.TransactionType;
+import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
+import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.events.PaymentRefundedEvent;
+import com.novatech.cybertech.exceptions.DiscountUsageLimitReachedException;
+import com.novatech.cybertech.exceptions.PaymentProcessingException;
+import com.novatech.cybertech.fixtures.dto.PaymentDtoFixtures;
+import com.novatech.cybertech.integration.order.OrderFlowIT;
+import com.novatech.cybertech.repositories.LoyaltyAccountRepository;
+import com.novatech.cybertech.repositories.LoyaltyTransactionRepository;
+import com.novatech.cybertech.repositories.NotificationRepository;
+import com.novatech.cybertech.repositories.PaymentAttemptRepository;
+import com.novatech.cybertech.services.core.DiscountCampaignService;
+import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.PaymentAttemptProcessor;
+import com.novatech.cybertech.utils.ReturnInspectionSimulationUtils;
+import org.awaitility.Awaitility;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import java.time.Duration;
 import com.novatech.cybertech.dto.request.returns.ReturnItemRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRequestCreateDto;
@@ -63,6 +93,14 @@ import static com.novatech.cybertech.fixtures.support.JwtTestUtils.jwtAdmin;
 import static com.novatech.cybertech.fixtures.support.JwtTestUtils.jwtUser;
 import static com.novatech.cybertech.utils.TestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -76,14 +114,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Product returns end to end on real MySQL, through the API and the real Spring Batch steps: an
  * order delivered by the delivery step, a withdrawal approved at once, quantity accounting across
  * returns (rejected ones excepted), the admin decisions, the window, the simulated transit and two
- * concurrent requests on the same order. Same context as {@code LoyaltyFlowIT} (no extra beans).
+ * concurrent requests on the same order; then the settlement (session 2): simulated and admin
+ * inspection, refund through the mocked Stripe processor, the {@code charge.refunded} confirmation,
+ * restock, loyalty and discount, the refund retries. Same context as {@code OrderFlowIT} (its
+ * mocked {@code PaymentAttemptProcessor}, so no extra context).
  */
 @Testcontainers
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(TestcontainersConfiguration.class)
+@RecordApplicationEvents
+@Import({TestcontainersConfiguration.class, OrderFlowIT.TestPaymentConfig.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@DisplayName("ReturnFlowIT — request, approve / reject, transit, quantities")
+@DisplayName("ReturnFlowIT — request, approve / reject, transit, quantities, inspection, refund")
 class ReturnFlowIT {
 
     private static final String RETURNS = "/api/v1/services/returns";
@@ -99,6 +141,11 @@ class ReturnFlowIT {
     private static final String STATUS = "$.status";
     private static final String TRACKING = "$.trackingNumber";
     private static final String DHL_TRACKING_PATTERN = "RET-DHL-[0-9A-F]{12}";
+    private static final String INSPECT = ADMIN_RETURNS + "/{uuid}/inspect";
+    private static final String AUTO_INSPECT_STEP = "AutoInspectReturnsTasklet";
+    private static final String RETRY_REFUNDS_STEP = "RetryReturnRefundsTasklet";
+    private static final String DISCOUNT_KEY = "IT-RETURNS";
+    private static final String STRIPE_PAYMENT_ID = "pi_it_returns";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JobRepository jobRepository;
@@ -112,6 +159,15 @@ class ReturnFlowIT {
     @Autowired private ReturnRequestService returnRequestService;
     @Autowired private TestDataCleaner testDataCleaner;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired @Qualifier(AUTO_INSPECT_STEP) private Step autoInspectStep;
+    @Autowired @Qualifier(RETRY_REFUNDS_STEP) private Step retryRefundsStep;
+    @Autowired private PaymentAttemptProcessor stripeProcessor;
+    @Autowired private PaymentAttemptRepository paymentAttemptRepository;
+    @Autowired private LoyaltyAccountRepository loyaltyAccountRepository;
+    @Autowired private LoyaltyTransactionRepository loyaltyTransactionRepository;
+    @Autowired private NotificationRepository notificationRepository;
+    @Autowired private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
+    @Autowired private DiscountCampaignService discountCampaignService;
 
     private UserEntity user;
     private ProductEntity laptop;
@@ -340,6 +396,244 @@ class ReturnFlowIT {
         assertThat(outcomes).filteredOn(Objects::isNull).hasSize(1);
         assertThat(outcomes).filteredOn(Objects::nonNull).singleElement().isInstanceOf(ReturnQuantityExceededException.class);
         assertThat(returnRequestRepository.count()).isEqualTo(1);
+    }
+
+    // --- session 2: inspection, settlement, refund ---
+
+    @Test
+    @DisplayName("full circuit: withdrawal of everything -> transit -> auto-inspection -> Stripe refund -> charge.refunded -> REFUNDED, order RETURNED")
+    void totalWithdrawalIsRefundedAndTheOrderReturned() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(DISCOUNT_KEY, new BigDecimal("20.00"));
+        assertThat(balance()).isEqualTo(1_000);
+        final int laptopStock = stockOf(laptop);
+        final int mouseStock = stockOf(mouse);
+        assertThatThrownBy(() -> discountCampaignService.checkUsageLimit(user, discountUsedOnce()))
+                .isInstanceOf(DiscountUsageLimitReachedException.class);
+        stripeRefundsSucceed();
+
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, "Changed my mind",
+                item(order, 0, 2), item(order, 1, 1))));
+        transitAndInspect(returnUuid);
+
+        final ReturnRequestEntity accepted = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(accepted.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(accepted.isTotalReturn()).isTrue();
+        assertThat(accepted.getRefundAmount()).isEqualByComparingTo("1010.00");
+        assertThat(accepted.getRefundShippingAmount()).isEqualByComparingTo("10.00");
+        assertThat(accepted.getRefundRequestedAt()).isNotNull();
+        verify(stripeProcessor).refund(eq(order.getUuid()), eq(new Money(new BigDecimal("1010.00"), CurrencyCode.EUR)),
+                eq("return-" + returnUuid), eq(STRIPE_PAYMENT_ID));
+        assertThat(stockOf(laptop)).isEqualTo(laptopStock + 2);
+        assertThat(stockOf(mouse)).isEqualTo(mouseStock + 1);
+        assertThat(balance()).isZero();
+        assertThat(loyaltyTransactionRepository.existsByReturnRequest_Id(accepted.getId())).isTrue();
+
+        confirmRefundWebhook(order);
+
+        mockMvc.perform(get(MY_RETURN, returnUuid).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(hasStatus(ReturnStatus.REFUNDED))
+                .andExpect(jsonPath("$.refundAmount").value(1010.0))
+                .andExpect(jsonPath("$.refundShippingAmount").value(10.0))
+                .andExpect(jsonPath("$.totalReturn").value(true))
+                .andExpect(jsonPath("$.vatBreakdown[0].amountInclTax").isNotEmpty())
+                .andExpect(jsonPath("$.items[*].restocked").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(true))))
+                .andExpect(jsonPath("$.inspectedAt").isNotEmpty())
+                .andExpect(jsonPath("$.acceptedAt").isNotEmpty())
+                .andExpect(jsonPath("$.refundedAt").isNotEmpty());
+        final OrderEntity returned = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(returned.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        assertThat(returned.getReturnedAmount()).isEqualByComparingTo("1010.00");
+        // The order no longer counts as a use of the discount.
+        discountCampaignService.checkUsageLimit(user, discountUsedOnce());
+        awaitNotifications(NotificationType.RETURN_APPROVED, NotificationType.RETURN_RECEIVED, NotificationType.RETURN_REFUNDED);
+    }
+
+    @Test
+    @DisplayName("partial DEFECTIVE return inspected by an admin: refunded, not restocked, order stays DELIVERED")
+    void partialDefectiveReturnKeepsTheOrderDelivered() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        final int laptopStock = stockOf(laptop);
+        stripeRefundsSucceed();
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.DEFECTIVE, "Dead pixel",
+                item(order, 0, 1))));
+        mockMvc.perform(post(APPROVE, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf()).accept(APPLICATION_JSON))
+                .andExpect(status().isOk());
+        backdate(returnUuid, 2);
+        assertStepCompleted(run(receiveStep));
+
+        mockMvc.perform(post(INSPECT, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isOk())
+                .andExpect(hasStatus(ReturnStatus.ACCEPTED))
+                .andExpect(jsonPath("$.refundAmount").value(500.0))
+                .andExpect(jsonPath("$.totalReturn").value(false))
+                .andExpect(jsonPath("$.items[0].restocked").value(false));
+        // Inspecting twice is refused.
+        mockMvc.perform(post(INSPECT, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_RETURN_STATUS_TRANSITION"));
+
+        confirmRefundWebhook(order);
+
+        assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        final OrderEntity stillDelivered = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(stillDelivered.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        assertThat(stillDelivered.getReturnedAmount()).isEqualByComparingTo("500.00");
+        assertThat(stockOf(laptop)).isEqualTo(laptopStock);
+        assertThat(balance()).isEqualTo(1_020 - 500);
+        // The rest of the order can still be returned.
+        requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, item(order, 0, 1)).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("#REFUSE in the comment: the simulated inspection refuses it, nothing refunded nor restocked")
+    void refuseMarkerIsRefusedWithoutRefund() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        final int laptopStock = stockOf(laptop);
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL,
+                "#refuse used and scratched", item(order, 0, 1))));
+
+        transitAndInspect(returnUuid);
+
+        mockMvc.perform(get(MY_RETURN, returnUuid).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(hasStatus(ReturnStatus.REFUSED_AFTER_INSPECTION))
+                .andExpect(jsonPath("$.refusalReason").value(ReturnInspectionSimulationUtils.SIMULATED_REFUSAL_REASON))
+                .andExpect(jsonPath("$.refundAmount").doesNotExist())
+                .andExpect(jsonPath("$.items[0].restocked").value(false));
+        verify(stripeProcessor, never()).refund(any(), any(), any(), any());
+        assertThat(stockOf(laptop)).isEqualTo(laptopStock);
+        assertThat(balance()).isEqualTo(1_020);
+        assertThat(orderRepository.findByUuid(order.getUuid()).orElseThrow().getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        awaitNotifications(NotificationType.RETURN_REFUSED);
+    }
+
+    @Test
+    @DisplayName("Stripe down at acceptance: the failure is counted, the retry step refunds under the same key")
+    void failedRefundIsRetriedWithTheSameKey() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        when(stripeProcessor.refund(any(), any(), any(), any()))
+                .thenThrow(new PaymentProcessingException("Stripe unavailable"))
+                .thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_retried"));
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, "Too big",
+                item(order, 1, 1))));
+
+        transitAndInspect(returnUuid);
+
+        final ReturnRequestEntity failed = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(failed.getRefundRequestedAt()).isNull();
+        assertThat(failed.getRefundAttempts()).isEqualTo(1);
+        assertThat(failed.getRefundLastError()).contains("Stripe unavailable");
+
+        transactionTemplate.executeWithoutResult(tx -> {
+            final ReturnRequestEntity entity = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+            entity.setAcceptedAt(LocalDateTime.now().minusMinutes(10));
+            returnRequestRepository.save(entity);
+        });
+        assertStepCompleted(run(retryRefundsStep));
+
+        final ReturnRequestEntity retried = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(retried.getRefundRequestedAt()).isNotNull();
+        assertThat(retried.getRefundLastError()).isNull();
+        verify(stripeProcessor, times(2)).refund(eq(order.getUuid()), eq(new Money(new BigDecimal("20.00"), CurrencyCode.EUR)),
+                eq("return-" + returnUuid), eq(STRIPE_PAYMENT_ID));
+
+        confirmRefundWebhook(order);
+        assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+    }
+
+    private void stripeRefundsSucceed() {
+        when(stripeProcessor.refund(any(), any(), any(), any()))
+                .thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_" + UUID.randomUUID()));
+    }
+
+    /** Transit done (approved 2 h ago), then received 20 min ago: the simulated inspection picks it. */
+    private void transitAndInspect(final UUID returnUuid) throws Exception {
+        backdate(returnUuid, 2);
+        assertStepCompleted(run(receiveStep));
+        transactionTemplate.executeWithoutResult(tx -> {
+            final ReturnRequestEntity entity = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+            entity.setReceivedAt(LocalDateTime.now().minusMinutes(20));
+            returnRequestRepository.save(entity);
+        });
+        assertStepCompleted(run(autoInspectStep));
+    }
+
+    private void backdate(final UUID returnUuid, final int hours) {
+        transactionTemplate.executeWithoutResult(tx -> {
+            final ReturnRequestEntity entity = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+            entity.setApprovedAt(LocalDateTime.now().minusHours(hours));
+            returnRequestRepository.save(entity);
+        });
+    }
+
+    /** What Stripe sends once the refund is done: {@code charge.refunded} for the order, through the outbox delegate. */
+    private void confirmRefundWebhook(final OrderEntity order) {
+        final StripeWebhookEventDto event = PaymentDtoFixtures.aValidPaymentSucceededEvent();
+        event.getData().getPaymentIntentPayload().getMetadata().put("order_uuid", order.getUuid().toString());
+        paymentConfirmationDelegate.handleRefundWithinTransaction(new PaymentRefundedEvent(event));
+    }
+
+    private void awaitNotifications(final NotificationType... types) {
+        Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(notificationRepository.findAll()).extracting(NotificationEntity::getNotificationType).contains(types));
+    }
+
+    private PriceCalculationResultDto discountUsedOnce() {
+        return PriceCalculationResultDto.builder().discountAmount(BigDecimal.TEN)
+                .appliedDiscount(DiscountContext.builder().discountKey(DISCOUNT_KEY).maxUsesPerUser(1).build()).build();
+    }
+
+    private int stockOf(final ProductEntity product) {
+        return productRepository.findById(product.getId()).orElseThrow().getStock();
+    }
+
+    private int balance() {
+        return loyaltyAccountRepository.findByUser_Id(user.getId()).map(account -> account.getBalance()).orElse(0);
+    }
+
+    /**
+     * {@link #seedOrder} shipped with 2 laptops and 1 mouse (1020), shipping 10, paid by card in
+     * full, then delivered by the batch step (which credits the loyalty points).
+     */
+    private OrderEntity seedPaidDeliveredOrder(final String discountKey, final BigDecimal discount) throws Exception {
+        final OrderEntity seeded = seedOrder(OrderStatus.SHIPPED, null, 2, 1);
+        final BigDecimal total = new BigDecimal("1030.00").subtract(discount);
+        transactionTemplate.executeWithoutResult(tx -> {
+            final OrderEntity order = orderRepository.findByUuid(seeded.getUuid()).orElseThrow();
+            order.setSubtotalAmount(new BigDecimal("1020.00"));
+            order.setDiscountAmount(discount);
+            if (discountKey != null) {
+                order.setDiscountKey(discountKey);
+            }
+            order.setShippingCost(new BigDecimal("10.00"));
+            order.setTotalAmount(new Money(total, CurrencyCode.EUR));
+            order.getOrderItemEntities().forEach(line -> line.setVatRate(new BigDecimal("20.00")));
+            orderRepository.save(order);
+            paymentAttemptRepository.save(PaymentEntity.builder()
+                    .orderEntity(order)
+                    .amount(new Money(total, CurrencyCode.EUR))
+                    .paymentType(PaymentType.VISA)
+                    .transactionType(TransactionType.PAYMENT)
+                    .status(PaymentAttemptStatus.SUCCESS)
+                    .idempotencyKey("it-pay-" + UUID.randomUUID())
+                    .stripePaymentID(STRIPE_PAYMENT_ID)
+                    .build());
+        });
+        assertStepCompleted(run(deliverStep));
+        reset(stripeProcessor);
+        return seeded;
+    }
+
+    private ResultActions requestReturn(final String keycloakId, final OrderEntity order, final ReturnReason reason, final String comment,
+                                        final ReturnItemRequestDto... items) throws Exception {
+        final ReturnRequestCreateDto request = ReturnRequestCreateDto.builder()
+                .orderUuid(order.getUuid()).reason(reason).items(List.of(items)).comment(comment).build();
+        return mockMvc.perform(post(RETURNS).with(jwtUser(keycloakId)).with(csrf())
+                .contentType(APPLICATION_JSON).accept(APPLICATION_JSON).content(asJsonString(request)));
     }
 
     // --- helpers ---

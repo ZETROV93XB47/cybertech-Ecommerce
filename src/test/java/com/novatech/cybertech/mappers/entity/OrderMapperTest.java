@@ -124,6 +124,16 @@ class OrderMapperTest {
         }
 
         @Test
+        void returnedAmount_isZeroWithoutRefundedReturns_andTheStoredSumOtherwise() {
+            OrderEntity none = OrderEntityBuilder.aValidOrderBuilder().userEntity(UserEntityBuilder.aValidUser()).build();
+            OrderEntity returned = OrderEntityBuilder.aValidOrderBuilder().userEntity(UserEntityBuilder.aValidUser())
+                    .returnedAmount(new BigDecimal("45.00")).build();
+
+            assertThat(mapper.mapFromEntityToResponseDto(none).getReturnedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+            assertThat(mapper.mapFromEntityToResponseDto(returned).getReturnedAmount()).isEqualByComparingTo("45.00");
+        }
+
+        @Test
         void shouldMapTotalAmountAndItsCurrency() {
             OrderEntity entity = OrderEntityBuilder.aValidOrderBuilder()
                     .userEntity(UserEntityBuilder.aValidUser())

@@ -134,6 +134,14 @@ public class OrderEntity extends BaseEntity<Long> {
     private BigDecimal totalVat;
 
     /**
+     * Sum of the {@code refundAmount} of the order's returns whose refund Stripe confirmed
+     * ({@code REFUNDED}); null while none is. Kept on the order (not summed on read) so the order
+     * response needs no extra query.
+     */
+    @Column(name = "returnedAmount", precision = 19, scale = 2)
+    private BigDecimal returnedAmount;
+
+    /**
      * VAT per rate, highest rate first (see {@code VatCalculationUtils}). A JSON column, like
      * {@code ProductEntity#photos}: always read and written with the order, never queried alone.
      */

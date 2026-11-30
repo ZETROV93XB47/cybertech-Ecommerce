@@ -46,4 +46,34 @@ class LoyaltyPointsUtilsTest {
     void noAmountAtAllGivesZero() {
         assertThat(LoyaltyPointsUtils.pointsFor(OrderEntityBuilder.aValidOrderBuilder().totalAmount(null).build())).isZero();
     }
+
+    @Test
+    @DisplayName("Return: floor of the products refunded, shipping excluded")
+    void pointsForReturn_floorOfTheProductsRefunded() {
+        assertThat(LoyaltyPointsUtils.pointsForReturn(459, BigDecimal.ZERO, new BigDecimal("45.99"), false)).isEqualTo(45);
+    }
+
+    @Test
+    @DisplayName("Return: cumulative over the returns of the order, so cents of successive returns are not lost")
+    void pointsForReturn_cumulativeOverTheReturnsOfTheOrder() {
+        assertThat(LoyaltyPointsUtils.pointsForReturn(459, new BigDecimal("9.87"), new BigDecimal("9.88"), false)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("Return: never more than the points earned on the order")
+    void pointsForReturn_cappedAtThePointsEarned() {
+        assertThat(LoyaltyPointsUtils.pointsForReturn(100, new BigDecimal("90.00"), new BigDecimal("50.00"), false)).isEqualTo(10);
+        assertThat(LoyaltyPointsUtils.pointsForReturn(100, new BigDecimal("150.00"), new BigDecimal("50.00"), false)).isZero();
+    }
+
+    @Test
+    @DisplayName("Total return: whatever is left of the points earned")
+    void pointsForReturn_totalReturnTakesTheRest() {
+        assertThat(LoyaltyPointsUtils.pointsForReturn(459, new BigDecimal("45.00"), new BigDecimal("405.00"), true)).isEqualTo(414);
+    }
+
+    @Test
+    void pointsForReturn_nullAmountsCountAsZero() {
+        assertThat(LoyaltyPointsUtils.pointsForReturn(10, null, null, false)).isZero();
+    }
 }

@@ -12,11 +12,13 @@ import java.util.UUID;
 public record LoyaltyTransactionResponseDto(
         UUID uuid,
         @Schema(example = "EARN") LoyaltyTransactionType type,
-        @Schema(description = "Signed: positive when points are added, negative when spent or expired", example = "249") int points,
+        @Schema(description = "Signed: positive when points are added, negative when spent, expired or taken back by a return", example = "249") int points,
         LocalDateTime occurredAt,
         @Schema(description = "EARN only: when the unspent points of this purchase expire", nullable = true) LocalDateTime expiresAt,
         @Schema(description = "EARN only: points of this purchase still unspent", nullable = true) Integer remainingPoints,
-        @Schema(description = "Order that earned, spent or got back the points; null for an expiry", nullable = true) UUID orderUuid,
-        @Schema(description = "REDEEM / REDEEM_CANCELED: the tier used", nullable = true) String tierKey
+        @Schema(description = "Order that earned, spent, got back or returned the points; null for an expiry", nullable = true) UUID orderUuid,
+        @Schema(description = "REDEEM / REDEEM_CANCELED: the tier used", nullable = true) String tierKey,
+        @Schema(description = "RETURN: points due, points removed and the shortfall when the balance was too low", nullable = true,
+                example = "Retour 0190a1b2-...: 120 point(s) à retirer, 80 retiré(s), 40 non retiré(s) (solde insuffisant)") String description
 ) {
 }

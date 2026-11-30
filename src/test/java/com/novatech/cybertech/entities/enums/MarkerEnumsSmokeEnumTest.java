@@ -42,7 +42,7 @@ class MarkerEnumsSmokeEnumTest {
     }
 
     @Test
-    void notificationTypeHasSevenConstants() {
+    void notificationTypeHasElevenConstants() {
         assertThat(NotificationType.values()).containsExactly(
                 NotificationType.ORDER_CONFIRMATION,
                 NotificationType.ORDER_UPDATE,
@@ -50,7 +50,11 @@ class MarkerEnumsSmokeEnumTest {
                 NotificationType.PAYMENT_CONFIRMATION,
                 NotificationType.RECOMMENDATION_DIGEST,
                 NotificationType.STOCK_ALERT,
-                NotificationType.DELIVERY_CONFIRMATION);
+                NotificationType.DELIVERY_CONFIRMATION,
+                NotificationType.RETURN_APPROVED,
+                NotificationType.RETURN_RECEIVED,
+                NotificationType.RETURN_REFUSED,
+                NotificationType.RETURN_REFUNDED);
     }
 
     @Test

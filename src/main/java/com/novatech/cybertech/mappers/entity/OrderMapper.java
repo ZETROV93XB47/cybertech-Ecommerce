@@ -60,6 +60,7 @@ public interface OrderMapper {
     @Mapping(target = "createdAt", source = "orderDate")
     @Mapping(target = "discountCalculationType", source = "discountTerms.calculationType")
     @Mapping(target = "refundedAmount", expression = "java(computeRefundedAmount(orderEntity))")
+    @Mapping(target = "returnedAmount", expression = "java(orderEntity.getReturnedAmount() != null ? orderEntity.getReturnedAmount() : java.math.BigDecimal.ZERO)")
     @Mapping(target = "shippingAddress", expression = "java(mapAddressToString(orderEntity.getShippingAddress()))")
     @Mapping(target = "vatBreakdown", expression = "java(mapVatBreakdown(orderEntity.getVatBreakdown()))")
     OrderResponseDto mapFromEntityToResponseDto(final OrderEntity orderEntity);

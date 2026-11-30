@@ -72,7 +72,7 @@ public class CyberTechAppConstants {
     public static final String RECOMMENDATION_DIGEST_JOB = "RECOMMENDATION_DIGEST_JOB";
     public static final String STOCK_ALERT_JOB = "STOCK_ALERT_JOB";
     public static final String LOYALTY_POINTS_EXPIRATION_JOB = "LOYALTY_POINTS_EXPIRATION_JOB";
-    /** Simulated return transit: APPROVED returns become RECEIVED (ReceiveApprovedReturnsTasklet). */
+    /** Product returns: simulated transit, auto-inspection, refund retries (docs/returns.md). */
     public static final String RETURNS_UPDATE_JOB = "RETURNS_UPDATE_JOB";
     /** Stripe payment outcomes left PENDING in the payment outbox + orders stuck unpaid (PaymentOutboxRecoveryTasklet). */
     public static final String PAYMENT_OUTBOX_RECOVERY_JOB = "PAYMENT_OUTBOX_RECOVERY_JOB";
@@ -110,6 +110,8 @@ public class CyberTechAppConstants {
     public static final int DEFAULT_PAGE_SIZE_LOYALTY_HISTORY = 20;
     public static final int DEFAULT_PAGE_SIZE_RETURNS = 20;
     public static final String RETURNS_DEFAULT_SORT_FIELD = "requestedAt";
+    /** Idempotency key (refund row and Stripe) of the refund of a return: this prefix + the return uuid (ReturnRefundUtils). */
+    public static final String RETURN_REFUND_IDEMPOTENCY_KEY_PREFIX = "return-";
     public static final int DEFAULT_PAGE_SIZE_BEST_SELLERS = 15;
     // Default page size of GET /review/product/{productUuid} (public reviews of a product page).
     public static final int DEFAULT_PAGE_SIZE_PRODUCT_REVIEWS = 10;

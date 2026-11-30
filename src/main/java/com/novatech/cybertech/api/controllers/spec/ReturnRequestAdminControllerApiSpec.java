@@ -1,6 +1,7 @@
 package com.novatech.cybertech.api.controllers.spec;
 
 import com.novatech.cybertech.api.error.model.ErrorResponseDto;
+import com.novatech.cybertech.dto.request.returns.ReturnInspectionRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
@@ -83,4 +84,31 @@ public interface ReturnRequestAdminControllerApiSpec {
             })
     ResponseEntity<ReturnRequestResponseDto> reject(@Parameter(description = "UUID of the return") UUID uuid,
                                                     ReturnRejectionRequestDto request);
+
+    @Operation(summary = "Inspect a received return",
+            description = "RECEIVED -> ACCEPTED or REFUSED_AFTER_INSPECTION. ACCEPT settles the return: refund computed "
+                    + "(paid unit prices minus their share of the order's discount; shipping too and exactly what is left "
+                    + "to refund when every unit of the order is returned), units put back in stock for WITHDRAWAL / "
+                    + "WRONG_ITEM (items[].restocked), loyalty points earned on them taken back. The Stripe refund is "
+                    + "requested right after; the return becomes REFUNDED when Stripe confirms it. REFUSE needs a "
+                    + "refusalReason: nothing is refunded nor restocked.",
+            security = @SecurityRequirement(name = "keycloak"),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Inspected return",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ReturnRequestResponseDto.class))),
+                    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST - missing decision, REFUSE without "
+                            + "refusalReason, or refusalReason longer than 500 characters",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "401", description = "Unauthorized - User not logged in",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "403", description = "Forbidden - ADMIN role required",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "404", description = "RETURN_REQUEST_NOT_FOUND",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class))),
+                    @ApiResponse(responseCode = "409", description = "INVALID_RETURN_STATUS_TRANSITION - not RECEIVED; "
+                            + "CONCURRENT_MODIFICATION - inspected at the same time by someone else (or the simulation)",
+                            content = @Content(mediaType = APPLICATION_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDto.class)))
+            })
+    ResponseEntity<ReturnRequestResponseDto> inspect(@Parameter(description = "UUID of the return") UUID uuid,
+                                                     ReturnInspectionRequestDto request);
 }

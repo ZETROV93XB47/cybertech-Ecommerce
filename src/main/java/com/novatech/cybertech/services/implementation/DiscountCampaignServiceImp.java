@@ -27,8 +27,8 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.DISCOUNT_CA
 @RequiredArgsConstructor
 public class DiscountCampaignServiceImp implements DiscountCampaignService {
 
-    /** Orders in these states no longer hold a use of their campaign. */
-    private static final List<OrderStatus> RELEASED_DISCOUNT_STATUSES = List.of(OrderStatus.CANCELED, OrderStatus.REFUNDED);
+    /** Orders in these states no longer hold a use of their campaign (RETURNED: every unit sent back and refunded). */
+    private static final List<OrderStatus> RELEASED_DISCOUNT_STATUSES = List.of(OrderStatus.CANCELED, OrderStatus.REFUNDED, OrderStatus.RETURNED);
 
     private final DiscountCampaignRepository discountCampaignRepository;
     private final OrderRepository orderRepository;

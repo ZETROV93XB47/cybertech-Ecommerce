@@ -48,6 +48,9 @@ public class OrderResponseDto {
     private BigDecimal totalAmount;
     private BigDecimal refundedAmount;
 
+    @Schema(description = "Sum of the refunds of the order's returns that Stripe confirmed (REFUNDED returns), VAT included; 0 without any. Also counted in refundedAmount.", example = "0.00")
+    private BigDecimal returnedAmount;
+
     @Schema(description = "ISO 4217 code of every amount of this order.", example = "EUR")
     private String currency;
 

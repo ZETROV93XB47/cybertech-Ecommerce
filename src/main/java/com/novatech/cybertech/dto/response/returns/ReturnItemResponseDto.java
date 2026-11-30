@@ -21,4 +21,7 @@ public class ReturnItemResponseDto {
     private int quantity;
     @Schema(description = "Unit price paid on the order line, VAT included")
     private BigDecimal unitPrice;
+    @Schema(description = "Set by the inspection: units put back in stock (accepted WITHDRAWAL / WRONG_ITEM) or not (scrapped, or sent back when refused); null before",
+            types = {"boolean", "null"})
+    private Boolean restocked;
 }

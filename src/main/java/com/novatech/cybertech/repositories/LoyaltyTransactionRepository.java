@@ -20,11 +20,14 @@ public interface LoyaltyTransactionRepository extends CrudBaseRepository<Loyalty
 
     boolean existsByOrder_IdAndType(Long orderId, LoyaltyTransactionType type);
 
-    /** The caller's points history, with the order loaded for its UUID. */
-    @EntityGraph(attributePaths = "order")
+    /** The caller's points history, with the order (or the return and its order, RETURN rows) loaded for its UUID. */
+    @EntityGraph(attributePaths = {"order", "returnRequest", "returnRequest.order"})
     Page<LoyaltyTransactionEntity> findByAccount_User_KeycloakId(String keycloakId, Pageable pageable);
 
     Optional<LoyaltyTransactionEntity> findByOrder_IdAndType(Long orderId, LoyaltyTransactionType type);
+
+    /** {@code true} once the RETURN movement of this return is recorded (at most one per return). */
+    boolean existsByReturnRequest_Id(Long returnRequestId);
 
     /**
      * The lot of {@code account} that expires first among those with unspent points. A lot is

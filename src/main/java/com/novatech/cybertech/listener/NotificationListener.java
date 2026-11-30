@@ -10,6 +10,14 @@ import com.novatech.cybertech.entities.NotificationEntity;
 import com.novatech.cybertech.entities.enums.EmailTemplateType;
 import com.novatech.cybertech.entities.enums.NotificationSubject;
 import com.novatech.cybertech.events.OrderPaymentConfirmedEvent;
+import com.novatech.cybertech.dto.data.ReturnEventDto;
+import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
+import com.novatech.cybertech.events.ReturnApprovedEvent;
+import com.novatech.cybertech.events.ReturnEvent;
+import com.novatech.cybertech.events.ReturnReceivedEvent;
+import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.events.ReturnRefusedEvent;
+import com.novatech.cybertech.utils.ReturnEventUtils;
 import com.novatech.cybertech.services.core.NotificationRetryableDelivery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -104,6 +112,51 @@ public class NotificationListener {
                 .user(dto.getUserContactDto())
                 .templatePath(EmailTemplateType.DELIVERY_CONFIRMATION.getTemplatePath())
                 .notificationType(NotificationType.DELIVERY_CONFIRMATION)
+                .communicationChanel(dto.getUserContactDto().getDefaultCommunicationChanel())
+                .build());
+    }
+
+    /** Return approved (withdrawal at request time or admin approval): tracking number and carrier. */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final ReturnApprovedEvent event) {
+        deliverReturnNotification(event, NotificationType.RETURN_APPROVED, EmailTemplateType.RETURN_APPROVED);
+    }
+
+    /** The returned parcel reached the warehouse. */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final ReturnReceivedEvent event) {
+        deliverReturnNotification(event, NotificationType.RETURN_RECEIVED, EmailTemplateType.RETURN_RECEIVED);
+    }
+
+    /** The inspection refused the return, with its reason. */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final ReturnRefusedEvent event) {
+        deliverReturnNotification(event, NotificationType.RETURN_REFUSED, EmailTemplateType.RETURN_REFUSED);
+    }
+
+    /** Stripe confirmed the refund of the return, with its amount. */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final ReturnRefundedEvent event) {
+        deliverReturnNotification(event, NotificationType.RETURN_REFUNDED, EmailTemplateType.RETURN_REFUNDED);
+    }
+
+    /** One return notification on the customer's channel (e-mail or SMS). */
+    private void deliverReturnNotification(final ReturnEvent event, final NotificationType type, final EmailTemplateType template) {
+        final ReturnEventDto dto = event.getReturnEventDto();
+        if (dto.getUserContactDto() == null) {
+            return;
+        }
+        log.info("Received {} for return {} (order {})", event.getClass().getSimpleName(), dto.getReturnUuid(), dto.getOrderUuid());
+        retryableDelivery.deliver(NotificationContext.<ReturnNotificationPayload>builder()
+                .payload(ReturnEventUtils.toPayload(dto))
+                .subject(template.getNotificationSubject().getSubject())
+                .user(dto.getUserContactDto())
+                .templatePath(template.getTemplatePath())
+                .notificationType(type)
                 .communicationChanel(dto.getUserContactDto().getDefaultCommunicationChanel())
                 .build());
     }

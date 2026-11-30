@@ -664,3 +664,35 @@ CREATE TABLE paymentOutboxTable
     INDEX idx_payment_outbox_stripe_object (stripeObjectId, eventType)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- 2026-11-30 — Product returns, session 2: inspection, settlement, refund, notifications
+-- (src/main/resources/sql/migrations/2026-11-30-returns-settlement.sql, idempotent version).
+-- notificationTable is created by Hibernate (not in this file): the migration also redefines its
+-- notificationType ENUM with RETURN_APPROVED, RETURN_RECEIVED, RETURN_REFUSED, RETURN_REFUNDED.
+ALTER TABLE returnRequestTable
+    ADD COLUMN inspectedAt          DATETIME(6)    NULL,
+    ADD COLUMN acceptedAt           DATETIME(6)    NULL,
+    ADD COLUMN refusalReason        VARCHAR(500)   NULL,
+    ADD COLUMN totalReturn          BOOLEAN        NOT NULL DEFAULT FALSE,
+    ADD COLUMN refundAmount         DECIMAL(19, 2) NULL,
+    ADD COLUMN refundShippingAmount DECIMAL(19, 2) NULL,
+    ADD COLUMN vatBreakdown         JSON           NULL,
+    ADD COLUMN refundRequestedAt    DATETIME(6)    NULL,
+    ADD COLUMN refundAttempts       INT            NOT NULL DEFAULT 0,
+    ADD COLUMN refundLastError      VARCHAR(1000)  NULL,
+    ADD COLUMN refundedAt           DATETIME(6)    NULL,
+    ADD INDEX idx_return_request_status_received (status, receivedAt),
+    ADD INDEX idx_return_request_status_accepted (status, acceptedAt);
+
+ALTER TABLE returnItemTable
+    ADD COLUMN restocked BOOLEAN NULL;
+
+ALTER TABLE orderTable
+    ADD COLUMN returnedAmount DECIMAL(19, 2) NULL;
+
+-- loyaltyTransactionTable.type gains RETURN (VARCHAR column, no ENUM to change).
+ALTER TABLE loyaltyTransactionTable
+    ADD COLUMN description     VARCHAR(255) NULL,
+    ADD COLUMN returnRequestId BIGINT       NULL,
+    ADD CONSTRAINT uk_loyalty_tx_return_request UNIQUE (returnRequestId),
+    ADD CONSTRAINT fk_loyalty_tx_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE SET NULL;

@@ -14,7 +14,11 @@ public enum NotificationSubject {
     SHIPPING_CONFIRMATION("Votre commande a été expédiée !"),
     RECOMMENDATION_DIGEST("Nos suggestions pour vous - Cybertech"),
     STOCK_ALERT("Un produit que vous attendiez est de nouveau disponible - Cybertech"),
-    DELIVERY_CONFIRMATION("Votre commande a été livrée - Cybertech");
+    DELIVERY_CONFIRMATION("Votre commande a été livrée - Cybertech"),
+    RETURN_APPROVED("Votre retour est accepté - Cybertech"),
+    RETURN_RECEIVED("Nous avons reçu votre colis retour - Cybertech"),
+    RETURN_REFUSED("Votre retour a été refusé après inspection - Cybertech"),
+    RETURN_REFUNDED("Votre retour a été remboursé - Cybertech");
 
     private final String subject;
 }

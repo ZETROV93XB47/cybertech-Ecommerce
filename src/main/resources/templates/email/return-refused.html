@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Retour refusé</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 0;
+            color: #333333;
+        }
+        .container {
+            max-width: 600px;
+            margin: 40px auto;
+            background-color: #ffffff;
+            padding: 30px 40px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #c0392b; /* Rouge pour le refus */
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+        p {
+            font-size: 16px;
+            line-height: 1.5;
+            margin: 16px 0;
+        }
+        .shipping-info {
+            background-color: #fdedec;
+            border: 1px solid #c0392b;
+            border-radius: 6px;
+            padding: 15px 20px;
+            margin: 20px 0;
+        }
+        .info-item {
+            font-weight: 600;
+            color: #922b21;
+            padding: 5px 0;
+            border-bottom: 1px solid #fadbd8;
+        }
+        .info-item:last-child {
+            border-bottom: none;
+        }
+        .footer {
+            font-size: 12px;
+            color: #999999;
+            text-align: center;
+            margin-top: 40px;
+        }
+    </style>
+</head>
+<body>
+<body>
+<div class="container">
+    <h1>Votre retour a été refusé</h1>
+    <p>Bonjour <strong th:text="${userName}">Nom</strong>,</p>
+    <p>Après inspection, nous ne pouvons pas accepter le retour de votre commande <strong>#<span th:text="${orderId}">0000</span></strong>.</p>
+
+    <div class="shipping-info">
+        <div class="info-item">
+            Motif : <span th:text="${refusalReason}">Article non conforme</span>
+        </div>
+    </div>
+
+    <p>Aucun remboursement n'est effectué et les articles vous seront renvoyés. Pour toute question, contactez notre service client depuis votre compte.</p>
+
+    <div class="footer">
+        Cybertech - Merci de votre confiance
+    </div>
+</div>
+</body>
+</html>

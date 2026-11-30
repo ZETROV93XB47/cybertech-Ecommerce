@@ -1,0 +1,169 @@
+package com.novatech.cybertech.services.implementation;
+
+import com.novatech.cybertech.dto.data.ReturnRefund;
+import com.novatech.cybertech.dto.data.ReturnRefundLine;
+import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
+import com.novatech.cybertech.entities.OrderEntity;
+import com.novatech.cybertech.entities.ReturnItemEntity;
+import com.novatech.cybertech.entities.ReturnRequestEntity;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
+import com.novatech.cybertech.entities.enums.ReturnReason;
+import com.novatech.cybertech.entities.enums.ReturnStatus;
+import com.novatech.cybertech.events.ReturnAcceptedEvent;
+import com.novatech.cybertech.events.ReturnRefusedEvent;
+import com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException;
+import com.novatech.cybertech.exceptions.ReturnRequestNotFoundException;
+import com.novatech.cybertech.mappers.entity.ReturnRequestMapper;
+import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.ReturnRequestRepository;
+import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.ReturnSettlementTransactionalDelegate;
+import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.utils.OrderPaymentUtils;
+import com.novatech.cybertech.utils.ReturnEventUtils;
+import com.novatech.cybertech.utils.ReturnRefundCalculationUtils;
+import com.novatech.cybertech.utils.ReturnRefundUtils;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/** See {@link ReturnSettlementTransactionalDelegate}. */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlementTransactionalDelegate {
+
+    /** Reasons whose units go back on sale; the others ({@code DEFECTIVE}, {@code DAMAGED_IN_TRANSIT}) are scrapped. */
+    private static final Set<ReturnReason> RESTOCKED_REASONS = EnumSet.of(ReturnReason.WITHDRAWAL, ReturnReason.WRONG_ITEM);
+    /** Returns whose units are settled: their refund is computed (and requested or done). */
+    private static final Set<ReturnStatus> SETTLED_STATUSES = EnumSet.of(ReturnStatus.ACCEPTED, ReturnStatus.REFUNDED);
+    private static final String RETURN_PREFIX = "Return request ";
+
+    private final OrderRepository orderRepository;
+    private final ReturnRequestRepository returnRequestRepository;
+    private final ReturnRequestMapper returnRequestMapper;
+    private final StockService stockService;
+    private final LoyaltyService loyaltyService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ReturnRequestResponseDto inspect(final UUID orderUuid, final UUID returnUuid, final ReturnInspectionDecision decision,
+                                            final String refusalReason) {
+        // First statement: the order lock (see the interface).
+        final OrderEntity order = orderRepository.lockByUuid(orderUuid).orElseThrow(() -> notFound(returnUuid));
+        final ReturnRequestEntity returnRequest = returnRequestRepository.findByUuid(returnUuid)
+                .filter(found -> Objects.equals(found.getOrder().getId(), order.getId()))
+                .orElseThrow(() -> notFound(returnUuid));
+        if (returnRequest.getStatus() != ReturnStatus.RECEIVED) {
+            throw new InvalidReturnStatusTransitionException(RETURN_PREFIX + returnUuid + " is " + returnRequest.getStatus()
+                    + ": only a " + ReturnStatus.RECEIVED + " return can be inspected");
+        }
+        final LocalDateTime now = LocalDateTime.now();
+        returnRequest.setInspectedAt(now);
+        if (decision == ReturnInspectionDecision.REFUSE) {
+            refuse(returnRequest, refusalReason);
+        } else {
+            accept(order, returnRequest, now);
+        }
+        final ReturnRequestEntity saved = returnRequestRepository.saveAndFlush(returnRequest);
+        return returnRequestMapper.toResponseDto(saved);
+    }
+
+    /** No refund, nothing restocked: the products are sent back to the customer. */
+    private void refuse(final ReturnRequestEntity returnRequest, final String refusalReason) {
+        returnRequest.setStatus(ReturnStatus.REFUSED_AFTER_INSPECTION);
+        returnRequest.setRefusalReason(refusalReason == null ? null : refusalReason.strip());
+        returnRequest.getItems().forEach(item -> item.setRestocked(false));
+        log.info("Return {} refused after inspection: {}", returnRequest.getUuid(), returnRequest.getRefusalReason());
+        eventPublisher.publishEvent(new ReturnRefusedEvent(ReturnEventUtils.toEventDto(returnRequest)));
+    }
+
+    private void accept(final OrderEntity order, final ReturnRequestEntity returnRequest, final LocalDateTime now) {
+        final List<ReturnRequestEntity> settledBefore = returnRequestRepository.findByOrder_Id(order.getId()).stream()
+                .filter(other -> !Objects.equals(other.getId(), returnRequest.getId()))
+                .filter(other -> SETTLED_STATUSES.contains(other.getStatus()))
+                .toList();
+
+        // 1) Refund, frozen on the return.
+        final ReturnRefund refund = ReturnRefundCalculationUtils.compute(refundLines(order, returnRequest, settledBefore),
+                order.getDiscountAmount(), order.getShippingCost(), remainingNetPaid(order, settledBefore));
+        returnRequest.setStatus(ReturnStatus.ACCEPTED);
+        returnRequest.setAcceptedAt(now);
+        returnRequest.setTotalReturn(refund.totalReturn());
+        returnRequest.setRefundAmount(refund.refundAmount());
+        returnRequest.setRefundShippingAmount(refund.shippingAmount());
+        returnRequest.setVatBreakdown(refund.vat().breakdown());
+
+        // 2) Restock by reason.
+        final boolean restocked = RESTOCKED_REASONS.contains(returnRequest.getReason());
+        returnRequest.getItems().forEach(item -> item.setRestocked(restocked));
+        if (restocked) {
+            stockService.restock(returnRequest.getItems().stream()
+                    .collect(Collectors.toMap(item -> item.getOrderItem().getProductEntity().getUuid(), ReturnItemEntity::getQuantity, Integer::sum)));
+        }
+
+        // 3) Loyalty: points earned on the refunded products, then the reward of a total return.
+        final BigDecimal productsRefundedBefore = settledBefore.stream()
+                .map(ReturnSettlementTransactionalDelegateImp::productsRefundOf)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        final int pointsRemoved = loyaltyService.removeReturnedPoints(returnRequest, productsRefundedBefore);
+        final int rewardPointsRestored = refund.totalReturn() ? loyaltyService.restoreRedeemedPoints(order) : 0;
+
+        log.info("Return {} of order {} accepted: refund {} (shipping {}), total return {}, restocked {}, {} loyalty point(s) removed, {} reward point(s) given back",
+                returnRequest.getUuid(), order.getUuid(), refund.refundAmount(), refund.shippingAmount(), refund.totalReturn(),
+                restocked, pointsRemoved, rewardPointsRestored);
+        // 4) The Stripe refund is requested after commit (ReturnRefundListener).
+        eventPublisher.publishEvent(new ReturnAcceptedEvent(ReturnEventUtils.toEventDto(returnRequest)));
+    }
+
+    /** Every current line of the order, with the units already settled and those of this return. */
+    private static List<ReturnRefundLine> refundLines(final OrderEntity order, final ReturnRequestEntity returnRequest,
+                                                      final List<ReturnRequestEntity> settledBefore) {
+        final Map<Long, Integer> settledByLine = unitsByLine(settledBefore.stream().flatMap(other -> other.getItems().stream()).toList());
+        final Map<Long, Integer> returnedByLine = unitsByLine(returnRequest.getItems());
+        return order.getOrderItemEntities().stream()
+                .map(line -> new ReturnRefundLine(line.getId(), line.getUnitPrice(), line.getQuantity(), line.getVatRate(),
+                        settledByLine.getOrDefault(line.getId(), 0), returnedByLine.getOrDefault(line.getId(), 0)))
+                .toList();
+    }
+
+    private static Map<Long, Integer> unitsByLine(final List<ReturnItemEntity> items) {
+        return items.stream().collect(Collectors.toMap(item -> item.getOrderItem().getId(), ReturnItemEntity::getQuantity, Integer::sum));
+    }
+
+    /**
+     * What the customer still has paid: captured payments minus the refunds Stripe accepted, minus
+     * what the earlier accepted returns still have to refund (refund not requested or not accepted yet).
+     */
+    private static BigDecimal remainingNetPaid(final OrderEntity order, final List<ReturnRequestEntity> settledBefore) {
+        final BigDecimal outstanding = settledBefore.stream()
+                .filter(other -> other.getStatus() == ReturnStatus.ACCEPTED)
+                .map(other -> ReturnRefundUtils.outstandingRefund(order, other))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return OrderPaymentUtils.netPaidAmount(order).subtract(outstanding);
+    }
+
+    private static BigDecimal productsRefundOf(final ReturnRequestEntity returnRequest) {
+        final BigDecimal refund = returnRequest.getRefundAmount() != null ? returnRequest.getRefundAmount() : BigDecimal.ZERO;
+        final BigDecimal shipping = returnRequest.getRefundShippingAmount() != null ? returnRequest.getRefundShippingAmount() : BigDecimal.ZERO;
+        return refund.subtract(shipping);
+    }
+
+    private static ReturnRequestNotFoundException notFound(final UUID returnUuid) {
+        return new ReturnRequestNotFoundException(RETURN_PREFIX + returnUuid + " not found");
+    }
+}

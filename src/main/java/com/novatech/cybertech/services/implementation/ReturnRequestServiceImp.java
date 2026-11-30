@@ -25,6 +25,11 @@ import com.novatech.cybertech.mappers.entity.ReturnRequestMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ReturnRequestRepository;
 import com.novatech.cybertech.services.core.ReturnRequestService;
+import com.novatech.cybertech.services.core.ReturnSettlementTransactionalDelegate;
+import com.novatech.cybertech.utils.ReturnEventUtils;
+import com.novatech.cybertech.events.ReturnApprovedEvent;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,6 +63,8 @@ public class ReturnRequestServiceImp implements ReturnRequestService {
     private final OrderRepository orderRepository;
     private final ReturnRequestMapper returnRequestMapper;
     private final ShippingProviderStrategyFactory shippingProviderStrategyFactory;
+    private final ReturnSettlementTransactionalDelegate returnSettlementDelegate;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${cybertech.returns.window:14d}")
     private Duration returnWindow;
@@ -130,6 +137,9 @@ public class ReturnRequestServiceImp implements ReturnRequestService {
         final ReturnRequestEntity saved = returnRequestRepository.saveAndFlush(returnRequest);
         log.info("Return {} {} for order {} ({}, {} line(s))", saved.getUuid(), saved.getStatus(), order.getUuid(),
                 saved.getReason(), saved.getItems().size());
+        if (saved.getStatus() == ReturnStatus.APPROVED) {
+            eventPublisher.publishEvent(new ReturnApprovedEvent(ReturnEventUtils.toEventDto(saved)));
+        }
         return returnRequestMapper.toResponseDto(saved);
     }
 
@@ -161,7 +171,19 @@ public class ReturnRequestServiceImp implements ReturnRequestService {
         markApproved(returnRequest, LocalDateTime.now());
         final ReturnRequestEntity saved = returnRequestRepository.saveAndFlush(returnRequest);
         log.info("Return {} approved, tracking {}", saved.getUuid(), saved.getReturnTrackingNumber());
+        eventPublisher.publishEvent(new ReturnApprovedEvent(ReturnEventUtils.toEventDto(saved)));
         return returnRequestMapper.toResponseDto(saved);
+    }
+
+    /**
+     * Not transactional: the settlement must lock the order as the very first statement of its own
+     * transaction (see {@link ReturnSettlementTransactionalDelegate}), so only the order uuid is
+     * read here, outside it.
+     */
+    @Override
+    public ReturnRequestResponseDto inspect(final UUID returnUuid, final ReturnInspectionDecision decision, final String refusalReason) {
+        final UUID orderUuid = returnRequestRepository.findOrderUuidByUuid(returnUuid).orElseThrow(() -> notFound(returnUuid));
+        return returnSettlementDelegate.inspect(orderUuid, returnUuid, decision, refusalReason);
     }
 
     @Override

@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.enums.ReturnStatus;
+import com.novatech.cybertech.entities.enums.ReturnReason;
+import com.novatech.cybertech.entities.ReturnRequestEntity;
 import com.novatech.cybertech.entities.LoyaltyRedemptionLotEntity;
 import com.novatech.cybertech.repositories.LoyaltyRedemptionLotRepository;
 import static org.assertj.core.api.Assertions.tuple;
@@ -625,6 +628,116 @@ class LoyaltyServiceImpTest {
             ReflectionTestUtils.setField(order, "id", null);
             service.releaseOrder(order);
             verify(loyaltyTransactionRepository, times(1)).detachOrder(any());
+        }
+    }
+
+    @Nested
+    class RemoveReturnedPoints {
+
+        private LoyaltyAccountEntity account;
+        private OrderEntity order;
+
+        @BeforeEach
+        void setUp() {
+            account = LoyaltyAccountEntity.builder().user(user).balance(500).build();
+            order = deliveredOrder("1000.00", LocalDateTime.now().minusDays(2));
+        }
+
+        @Test
+        @DisplayName("takes floor(products refunded) points from the lots expiring first and records a RETURN transaction on the return")
+        void takesThePointsFromTheLotsExpiringFirst() {
+            final ReturnRequestEntity returnRequest = aReturn(1L, "120.99", "0.00", false);
+            earned(1_000);
+            final LoyaltyTransactionEntity first = lot(account, 100, LocalDateTime.now().plusDays(10));
+            final LoyaltyTransactionEntity second = lot(account, 400, LocalDateTime.now().plusDays(200));
+            when(loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0))
+                    .thenReturn(List.of(first, second));
+
+            assertThat(service.removeReturnedPoints(returnRequest, BigDecimal.ZERO)).isEqualTo(120);
+
+            assertThat(first.getRemainingPoints()).isZero();
+            assertThat(second.getRemainingPoints()).isEqualTo(380);
+            assertThat(account.getBalance()).isEqualTo(380);
+            final LoyaltyTransactionEntity tx = savedReturnTransaction();
+            assertThat(tx.getType()).isEqualTo(LoyaltyTransactionType.RETURN);
+            assertThat(tx.getPoints()).isEqualTo(-120);
+            assertThat(tx.getReturnRequest()).isSameAs(returnRequest);
+            assertThat(tx.getOrder()).isNull();
+            assertThat(tx.getDescription()).isEqualTo("Retour " + returnRequest.getUuid() + " : 120 point(s) à retirer, 120 retiré(s)");
+        }
+
+        @Test
+        @DisplayName("never below 0: the shortfall is written in the description")
+        void clampsAtZeroAndRecordsTheShortfall() {
+            account.setBalance(30);
+            final ReturnRequestEntity returnRequest = aReturn(1L, "110.00", "10.00", false);
+            earned(1_000);
+            final LoyaltyTransactionEntity onlyLot = lot(account, 30, LocalDateTime.now().plusDays(10));
+            when(loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0))
+                    .thenReturn(List.of(onlyLot));
+
+            assertThat(service.removeReturnedPoints(returnRequest, BigDecimal.ZERO)).isEqualTo(30);
+
+            assertThat(account.getBalance()).isZero();
+            assertThat(onlyLot.getRemainingPoints()).isZero();
+            final LoyaltyTransactionEntity tx = savedReturnTransaction();
+            assertThat(tx.getPoints()).isEqualTo(-30);
+            assertThat(tx.getDescription()).isEqualTo("Retour " + returnRequest.getUuid()
+                    + " : 100 point(s) à retirer, 30 retiré(s), 70 non retiré(s) (solde insuffisant)");
+        }
+
+        @Test
+        @DisplayName("total return: whatever is left of the points earned on the order")
+        void totalReturnTakesTheRestOfTheEarnedPoints() {
+            final ReturnRequestEntity returnRequest = aReturn(2L, "610.00", "10.00", true);
+            earned(1_000);
+            when(loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0))
+                    .thenReturn(List.of(lot(account, 500, LocalDateTime.now().plusDays(10))));
+
+            // 400 already taken back by an earlier return of the order.
+            assertThat(service.removeReturnedPoints(returnRequest, new BigDecimal("400.00"))).isEqualTo(500);
+            assertThat(savedReturnTransaction().getDescription()).contains("600 point(s) à retirer, 500 retiré(s), 100 non retiré(s)");
+        }
+
+        @Test
+        @DisplayName("an order whose points were never credited takes nothing back")
+        void pointsNeverCredited_nothing() {
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(11L, LoyaltyTransactionType.EARN)).thenReturn(Optional.empty());
+
+            assertThat(service.removeReturnedPoints(aReturn(1L, "100.00", "0.00", false), BigDecimal.ZERO)).isZero();
+
+            verify(loyaltyTransactionRepository, never()).save(any());
+            verifyNoInteractions(loyaltyAccountRepository);
+        }
+
+        @Test
+        @DisplayName("idempotent: a return whose points were already taken back takes nothing more")
+        void alreadyTakenBack_nothing() {
+            earned(1_000);
+            when(loyaltyTransactionRepository.existsByReturnRequest_Id(1L)).thenReturn(true);
+
+            assertThat(service.removeReturnedPoints(aReturn(1L, "100.00", "0.00", false), BigDecimal.ZERO)).isZero();
+
+            verify(loyaltyTransactionRepository, never()).save(any());
+            verifyNoInteractions(loyaltyAccountRepository);
+        }
+
+        private void earned(final int points) {
+            when(loyaltyTransactionRepository.findByOrder_IdAndType(11L, LoyaltyTransactionType.EARN))
+                    .thenReturn(Optional.of(LoyaltyTransactionEntity.builder().account(account).order(order)
+                            .type(LoyaltyTransactionType.EARN).points(points).build()));
+        }
+
+        private ReturnRequestEntity aReturn(final Long id, final String refund, final String shipping, final boolean total) {
+            return ReturnRequestEntity.builder().id(id).uuid(UUID.randomUUID()).order(order).user(user)
+                    .status(ReturnStatus.ACCEPTED).reason(ReturnReason.WITHDRAWAL)
+                    .refundAmount(new BigDecimal(refund)).refundShippingAmount(new BigDecimal(shipping)).totalReturn(total).build();
+        }
+
+        private LoyaltyTransactionEntity savedReturnTransaction() {
+            final ArgumentCaptor<LoyaltyTransactionEntity> tx = ArgumentCaptor.forClass(LoyaltyTransactionEntity.class);
+            verify(loyaltyTransactionRepository).save(tx.capture());
+            return tx.getValue();
         }
     }
 }

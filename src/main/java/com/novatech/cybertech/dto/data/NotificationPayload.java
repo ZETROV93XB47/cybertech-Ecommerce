@@ -41,7 +41,8 @@ import com.novatech.cybertech.services.implementation.ShippingConfirmationPayloa
         @JsonSubTypes.Type(value = OrderConfirmationPayload.class, name = "order-confirmation"),
         @JsonSubTypes.Type(value = RecommendationDigestPayload.class, name = "recommendation-digest"),
         @JsonSubTypes.Type(value = StockAlertPayload.class, name = "stock-alert"),
-        @JsonSubTypes.Type(value = DeliveryConfirmationPayload.class, name = "delivery-confirmation")
+        @JsonSubTypes.Type(value = DeliveryConfirmationPayload.class, name = "delivery-confirmation"),
+        @JsonSubTypes.Type(value = ReturnNotificationPayload.class, name = "return")
 })
 public interface NotificationPayload {
 }

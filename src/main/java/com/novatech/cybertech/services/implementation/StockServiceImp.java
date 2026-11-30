@@ -247,6 +247,27 @@ public class StockServiceImp implements StockService {
     }
 
     /**
+     * Same per-product row lock as every other stock mutation, taken in UUID order (like
+     * {@code lockAndReserveAll}) so two restocks sharing products cannot deadlock. Only
+     * {@code stock} moves: the units come back from a customer, they were never reserved. A
+     * product that became available again is picked up by {@code StockAlertTasklet}.
+     */
+    @Override
+    @Transactional
+    public void restock(final Map<UUID, Integer> quantities) {
+        new TreeMap<>(quantities).forEach((productUuid, quantity) -> {
+            if (quantity == null || quantity <= 0) {
+                return;
+            }
+            final ProductEntity product = productRepository.lockByUuid(productUuid)
+                    .orElseThrow(() -> new ProductNotFoundException("No product with the UUID : " + productUuid + " found"));
+            product.setStock(product.getStock() + quantity);
+            productRepository.save(product);
+            log.info("Product {} restocked with {} returned unit(s), stock {}", productUuid, quantity, product.getStock());
+        });
+    }
+
+    /**
      * Builds the canonical Redis sentinel key {@code reservation:order:&lt;uuid&gt;} for the
      * given order. Used as both the value and TTL key tracked by
      * {@link com.novatech.cybertech.listener.RedisExpirationListener}.

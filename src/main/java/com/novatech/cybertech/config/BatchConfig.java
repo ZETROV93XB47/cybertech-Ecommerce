@@ -41,6 +41,8 @@ public class BatchConfig {
     private static final String DELIVER_SHIPPED_ORDERS_TASKLET = "DeliverShippedOrdersTasklet";
     private static final String LOYALTY_POINTS_EXPIRATION_TASKLET = "LoyaltyPointsExpirationTasklet";
     private static final String RECEIVE_APPROVED_RETURNS_TASKLET = "ReceiveApprovedReturnsTasklet";
+    private static final String AUTO_INSPECT_RETURNS_TASKLET = "AutoInspectReturnsTasklet";
+    private static final String RETRY_RETURN_REFUNDS_TASKLET = "RetryReturnRefundsTasklet";
     private static final String PAYMENT_OUTBOX_RECOVERY_TASKLET = "PaymentOutboxRecoveryTasklet";
 
     private final JobRepository jobRepository;
@@ -59,6 +61,8 @@ public class BatchConfig {
     private final DeliverShippedOrdersTasklet deliverShippedOrdersTasklet;
     private final LoyaltyPointsExpirationTasklet loyaltyPointsExpirationTasklet;
     private final ReceiveApprovedReturnsTasklet receiveApprovedReturnsTasklet;
+    private final AutoInspectReturnsTasklet autoInspectReturnsTasklet;
+    private final RetryReturnRefundsTasklet retryReturnRefundsTasklet;
     private final PaymentOutboxRecoveryTasklet paymentOutboxRecoveryTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
@@ -224,6 +228,8 @@ public class BatchConfig {
     public Job returnsUpdateJob() {
         return new JobBuilder(RETURNS_UPDATE_JOB, jobRepository)
                 .start(receiveApprovedReturnsStep())
+                .next(autoInspectReturnsStep())
+                .next(retryReturnRefundsStep())
                 .build();
     }
 
@@ -231,6 +237,22 @@ public class BatchConfig {
     public Step receiveApprovedReturnsStep() {
         return new StepBuilder(RECEIVE_APPROVED_RETURNS_TASKLET, jobRepository)
                 .tasklet(receiveApprovedReturnsTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(AUTO_INSPECT_RETURNS_TASKLET)
+    public Step autoInspectReturnsStep() {
+        return new StepBuilder(AUTO_INSPECT_RETURNS_TASKLET, jobRepository)
+                .tasklet(autoInspectReturnsTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(RETRY_RETURN_REFUNDS_TASKLET)
+    public Step retryReturnRefundsStep() {
+        return new StepBuilder(RETRY_RETURN_REFUNDS_TASKLET, jobRepository)
+                .tasklet(retryReturnRefundsTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

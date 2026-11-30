@@ -4,6 +4,7 @@ import com.novatech.cybertech.entities.BankCardEntity;
 import com.novatech.cybertech.exceptions.BankCardNotFoundException;
 import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.services.core.CardEncryptionService;
+import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.novatech.cybertech.utils.TestCardPaymentUtils;
 import com.novatech.cybertech.dto.data.PaymentAttemptResult;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -181,6 +182,44 @@ public class PaymentServiceImp implements PaymentService {
         attempt.setStatus(result.status());
         attempt.setStripePaymentID(result.stripePaymentID());
 
+        return paymentAttemptRepository.save(attempt);
+    }
+
+    @Override
+    @Transactional
+    public PaymentEntity refundWithIdempotencyKey(final OrderEntity order, final PaymentEntity capturedPayment, final Money amount,
+                                                  final String refundIdempotencyKey) {
+        log.info("Refund of {} on order {} under key {}", amount, order.getUuid(), refundIdempotencyKey);
+        final Optional<PaymentEntity> existing = paymentAttemptRepository.findByIdempotencyKey(refundIdempotencyKey);
+        if (existing.isPresent() && OrderPaymentUtils.isEffectiveRefund(existing.get())) {
+            log.info("Refund {} already accepted by the payment processor ({}), not sent again", refundIdempotencyKey, existing.get().getStatus());
+            return existing.get();
+        }
+
+        // A rejected refund is sent again on its own row (same key, unique): no duplicate row.
+        PaymentEntity attempt = existing.orElseGet(() -> PaymentEntity.builder()
+                .orderEntity(order)
+                .paymentType(capturedPayment.getPaymentType())
+                .transactionType(TransactionType.REFUND)
+                .idempotencyKey(refundIdempotencyKey)
+                .originalPayment(capturedPayment)
+                .build());
+        attempt.setAmount(amount);
+        attempt.setStatus(PaymentAttemptStatus.PROCESSING);
+        try {
+            attempt = paymentAttemptRepository.saveAndFlush(attempt);
+        } catch (DataIntegrityViolationException e) {
+            // Concurrent request under the same key (listener and retry job at the same time).
+            log.info("Concurrent refund attempt for idempotencyKey={} — caught by the DB constraint", refundIdempotencyKey);
+            throw new PaymentAlreadyCompletedForThisOrderException("Refund already in flight for key " + refundIdempotencyKey);
+        }
+
+        final PaymentAttemptProcessor processor = paymentStrategyFactory.getServiceFromPaymentType(capturedPayment.getPaymentType());
+        final PaymentAttemptResult result = processor.refund(order.getUuid(), amount, refundIdempotencyKey, capturedPayment.getStripePaymentID());
+        log.info("Payment processor response for refund {}: status={}, ref={}", refundIdempotencyKey, result.status(), result.stripePaymentID());
+
+        attempt.setStatus(result.status());
+        attempt.setStripePaymentID(result.stripePaymentID());
         return paymentAttemptRepository.save(attempt);
     }
 }

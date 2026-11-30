@@ -3,7 +3,10 @@ package com.novatech.cybertech.api.controllers.implementation.returns;
 import com.novatech.cybertech.api.controllers.TestSecurityConfig;
 import com.novatech.cybertech.api.controllers.implementation.ReturnRequestAdminController;
 import com.novatech.cybertech.api.error.ErrorManagementController;
+import com.novatech.cybertech.dto.request.returns.ReturnInspectionRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
+import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
 import com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException;
@@ -21,6 +24,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -51,6 +56,8 @@ class ReturnRequestAdminControllerTest {
     private static final String ADMIN_RETURNS_ENDPOINT = "/api/v1/services/admin/returns";
     private static final String APPROVE_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/approve";
     private static final String REJECT_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/reject";
+    private static final String INSPECT_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/inspect";
+    private static final String SCRATCHED = "Scratched screen";
     private static final String ADMIN_KEYCLOAK_ID = "kc-admin";
     private static final String USER_KEYCLOAK_ID = "kc-user";
     private static final UUID RETURN_UUID = UUID.fromString("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60");
@@ -212,5 +219,130 @@ class ReturnRequestAdminControllerTest {
                         .content(asJsonString(ReturnRejectionRequestDto.builder().reason("no").build())))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void inspect_accept_asAdmin_returnsTheSettledReturn() throws Exception {
+        final ReturnRequestResponseDto response = anAcceptedResponse();
+        when(returnRequestService.inspect(RETURN_UUID, ReturnInspectionDecision.ACCEPT, null)).thenReturn(response);
+
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isOk())
+                .andExpect(content().json(asJsonString(response), STRICT))
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.refundAmount").value(519.0))
+                .andExpect(jsonPath("$.refundShippingAmount").value(0.0))
+                .andExpect(jsonPath("$.totalReturn").value(false))
+                .andExpect(jsonPath("$.vatBreakdown[0].rate").value(20.0))
+                .andExpect(jsonPath("$.items[0].restocked").value(true))
+                .andExpect(jsonPath("$.inspectedAt").value("2026-11-30T09:00:00"))
+                .andExpect(jsonPath("$.acceptedAt").value("2026-11-30T09:00:00"));
+    }
+
+    @Test
+    void inspect_refuse_forwardsTheReason() throws Exception {
+        final ReturnRequestResponseDto response = ReturnRequestControllerTest.aResponse();
+        response.setStatus(ReturnStatus.REFUSED_AFTER_INSPECTION);
+        response.setRefusalReason(SCRATCHED);
+        when(returnRequestService.inspect(RETURN_UUID, ReturnInspectionDecision.REFUSE, SCRATCHED)).thenReturn(response);
+
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.REFUSE)
+                                .refusalReason(SCRATCHED).build())))
+                .andExpect(status().isOk())
+                .andExpect(content().json(asJsonString(response), STRICT));
+    }
+
+    @Test
+    void inspect_refuseWithoutReason_returns400() throws Exception {
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.REFUSE)
+                                .refusalReason(" ").build())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_REQUEST"));
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void inspect_missingDecision_returns400() throws Exception {
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("decision"));
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void inspect_tooLongReason_returns400() throws Exception {
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.REFUSE)
+                                .refusalReason("x".repeat(501)).build())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_REQUEST"));
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void inspect_notReceived_returns409() throws Exception {
+        when(returnRequestService.inspect(RETURN_UUID, ReturnInspectionDecision.ACCEPT, null))
+                .thenThrow(new InvalidReturnStatusTransitionException("approved"));
+
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_RETURN_STATUS_TRANSITION"));
+    }
+
+    @Test
+    void inspect_unknown_returns404() throws Exception {
+        when(returnRequestService.inspect(RETURN_UUID, ReturnInspectionDecision.ACCEPT, null))
+                .thenThrow(new ReturnRequestNotFoundException("none"));
+
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath(ERROR_CODE).value("RETURN_REQUEST_NOT_FOUND"));
+    }
+
+    @Test
+    void inspect_asUser_returns403() throws Exception {
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(jwtUser(USER_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void inspect_anonymous_returns401() throws Exception {
+        mockMvc.perform(post(INSPECT_ENDPOINT, RETURN_UUID).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnInspectionRequestDto.builder().decision(ReturnInspectionDecision.ACCEPT).build())))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(returnRequestService);
+    }
+
+    private static ReturnRequestResponseDto anAcceptedResponse() {
+        final LocalDateTime inspectedAt = LocalDateTime.of(2026, 11, 30, 9, 0, 0);
+        final ReturnRequestResponseDto response = ReturnRequestControllerTest.aResponse();
+        response.setStatus(ReturnStatus.ACCEPTED);
+        response.setStatusLabel(ReturnStatus.ACCEPTED.getLabel());
+        response.setReceivedAt(inspectedAt.minusHours(1));
+        response.setInspectedAt(inspectedAt);
+        response.setAcceptedAt(inspectedAt);
+        response.setRefundAmount(new BigDecimal("519.00"));
+        response.setRefundShippingAmount(new BigDecimal("0.00"));
+        response.setVatBreakdown(List.of(new VatBreakdownDto(new BigDecimal("20.00"), new BigDecimal("432.50"),
+                new BigDecimal("86.50"), new BigDecimal("519.00"))));
+        response.getItems().forEach(item -> item.setRestocked(true));
+        return response;
     }
 }

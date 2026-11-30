@@ -1,6 +1,7 @@
 package com.novatech.cybertech.api.controllers.implementation;
 
 import com.novatech.cybertech.api.controllers.spec.ReturnRequestAdminControllerApiSpec;
+import com.novatech.cybertech.dto.request.returns.ReturnInspectionRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
@@ -58,5 +59,12 @@ public class ReturnRequestAdminController implements ReturnRequestAdminControlle
     public ResponseEntity<ReturnRequestResponseDto> reject(@PathVariable("uuid") final UUID uuid,
                                                            @Valid @RequestBody final ReturnRejectionRequestDto request) {
         return ResponseEntity.ok(returnRequestService.reject(uuid, request.getReason()));
+    }
+
+    @Override
+    @PostMapping(value = "/{uuid}/inspect", consumes = APPLICATION_JSON_VALUE, produces = APPLICATION_JSON_VALUE)
+    public ResponseEntity<ReturnRequestResponseDto> inspect(@PathVariable("uuid") final UUID uuid,
+                                                            @Valid @RequestBody final ReturnInspectionRequestDto request) {
+        return ResponseEntity.ok(returnRequestService.inspect(uuid, request.getDecision(), request.getRefusalReason()));
     }
 }

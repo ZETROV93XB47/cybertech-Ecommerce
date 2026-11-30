@@ -1,6 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
 import com.novatech.cybertech.services.core.LoyaltyService;
+import com.novatech.cybertech.services.core.ReturnRefundTransactionalDelegate;
 import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
@@ -75,6 +76,8 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
 
     @Mock
     private LoyaltyService loyaltyService;
+    @Mock
+    private ReturnRefundTransactionalDelegate returnRefundDelegate;
 
     @InjectMocks
     private OrderPaymentConfirmationTransactionalDelegateImp delegate;
@@ -329,6 +332,59 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
         verify(stockService, never()).releaseStock(any());
         verify(orderRepository, never()).save(any());
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
+    // ---------- refund of a product return (order DELIVERED / RETURNED) ----------
+
+    @Test
+    void handleRefund_onDeliveredOrder_confirmsTheReturns_andSkipsTheGenericPath() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.DELIVERED);
+        // Even a refund of everything paid (total return) must not take the generic path.
+        order.setPaymentAttempts(List.of(
+                successfulAttempt(TransactionType.PAYMENT, new BigDecimal("100.00")),
+                successfulAttempt(TransactionType.REFUND, new BigDecimal("100.00"))
+        ));
+        when(orderRepository.findByUuid(uuid)).thenReturn(Optional.of(order));
+        when(returnRefundDelegate.confirmRefundsWithinTransaction(order)).thenReturn(1);
+
+        delegate.handleRefundWithinTransaction(new PaymentRefundedEvent(eventForOrder(uuid)));
+
+        verify(returnRefundDelegate).confirmRefundsWithinTransaction(order);
+        verifyNoInteractions(stockService, loyaltyService);
+        verify(orderRepository, never()).save(any());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+    }
+
+    @Test
+    void handleRefund_onReturnedOrder_changesNothing() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.RETURNED);
+        when(orderRepository.findByUuid(uuid)).thenReturn(Optional.of(order));
+
+        delegate.handleRefundWithinTransaction(new PaymentRefundedEvent(eventForOrder(uuid)));
+
+        verifyNoInteractions(returnRefundDelegate, stockService, loyaltyService);
+        verify(orderRepository, never()).save(any());
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+    }
+
+    @Test
+    void handleRefund_onPaidOrder_keepsTheGenericPath_withoutTheReturns() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.SHIPPED);
+        order.setPaymentAttempts(List.of(
+                successfulAttempt(TransactionType.PAYMENT, new BigDecimal("100.00")),
+                successfulAttempt(TransactionType.REFUND, new BigDecimal("100.00"))
+        ));
+        when(orderRepository.findByUuid(uuid)).thenReturn(Optional.of(order));
+
+        delegate.handleRefundWithinTransaction(new PaymentRefundedEvent(eventForOrder(uuid)));
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.REFUNDED);
+        verify(stockService).releaseStock(uuid);
+        verify(loyaltyService).restoreRedeemedPoints(order);
+        verifyNoInteractions(returnRefundDelegate);
     }
 
     // ---------- status guard: stale / out-of-order webhooks must not regress the order ----------

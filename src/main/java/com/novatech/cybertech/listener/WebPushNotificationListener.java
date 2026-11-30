@@ -8,6 +8,14 @@ import com.novatech.cybertech.dto.data.UserContactDto;
 import com.novatech.cybertech.entities.enums.CommunicationChanel;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.events.OrderPaymentConfirmedEvent;
+import com.novatech.cybertech.dto.data.ReturnEventDto;
+import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
+import com.novatech.cybertech.events.ReturnApprovedEvent;
+import com.novatech.cybertech.events.ReturnEvent;
+import com.novatech.cybertech.events.ReturnReceivedEvent;
+import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.events.ReturnRefusedEvent;
+import com.novatech.cybertech.utils.ReturnEventUtils;
 import com.novatech.cybertech.events.OrderShippedEvent;
 import com.novatech.cybertech.services.core.NotificationRetryableDelivery;
 import com.novatech.cybertech.services.core.WebPushDeliveryService;
@@ -37,6 +45,7 @@ public class WebPushNotificationListener {
     private static final String PAYMENT_PUSH_LOG = "Dispatching payment push notification for order {} to {} browser(s)";
     private static final String SHIPPING_PUSH_LOG = "Dispatching shipping push notification for order {} to {} browser(s)";
     private static final String DELIVERY_PUSH_LOG = "Dispatching delivery push notification for order {} to {} browser(s)";
+    private static final String RETURN_PUSH_LOG = "Dispatching {} push notification for return {} to {} browser(s)";
 
     private final NotificationRetryableDelivery retryableDelivery;
     private final WebPushDeliveryService webPushDeliveryService;
@@ -110,6 +119,49 @@ public class WebPushNotificationListener {
                         .payload(payload)
                         .user(order.getUserContactDto())
                         .notificationType(NotificationType.DELIVERY_CONFIRMATION)
+                        .communicationChanel(CommunicationChanel.PUSH_NOTIFICATION)
+                        .pushSubscriptionUuid(subscriptionUuid)
+                        .build()));
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReturnApproved(final ReturnApprovedEvent event) {
+        pushReturnNotification(event, NotificationType.RETURN_APPROVED);
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReturnReceived(final ReturnReceivedEvent event) {
+        pushReturnNotification(event, NotificationType.RETURN_RECEIVED);
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReturnRefused(final ReturnRefusedEvent event) {
+        pushReturnNotification(event, NotificationType.RETURN_REFUSED);
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReturnRefunded(final ReturnRefundedEvent event) {
+        pushReturnNotification(event, NotificationType.RETURN_REFUNDED);
+    }
+
+    /** One return notification per subscribed browser of the customer. */
+    private void pushReturnNotification(final ReturnEvent event, final NotificationType type) {
+        final ReturnEventDto dto = event.getReturnEventDto();
+        final List<UUID> subscriptions = activeSubscriptions(dto.getUserContactDto());
+        if (subscriptions.isEmpty()) {
+            return;
+        }
+        log.info(RETURN_PUSH_LOG, type, dto.getReturnUuid(), subscriptions.size());
+        final ReturnNotificationPayload payload = ReturnEventUtils.toPayload(dto);
+        subscriptions.forEach(subscriptionUuid -> retryableDelivery.deliver(
+                NotificationContext.<ReturnNotificationPayload>builder()
+                        .payload(payload)
+                        .user(dto.getUserContactDto())
+                        .notificationType(type)
                         .communicationChanel(CommunicationChanel.PUSH_NOTIFICATION)
                         .pushSubscriptionUuid(subscriptionUuid)
                         .build()));

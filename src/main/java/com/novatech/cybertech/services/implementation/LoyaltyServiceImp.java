@@ -24,6 +24,7 @@ import com.novatech.cybertech.entities.LoyaltyAccountEntity;
 import com.novatech.cybertech.entities.LoyaltyTierEntity;
 import com.novatech.cybertech.entities.LoyaltyTransactionEntity;
 import com.novatech.cybertech.entities.OrderEntity;
+import com.novatech.cybertech.entities.ReturnRequestEntity;
 import com.novatech.cybertech.entities.enums.LoyaltyTransactionType;
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.repositories.LoyaltyAccountRepository;
@@ -41,12 +42,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -56,6 +60,11 @@ public class LoyaltyServiceImp implements LoyaltyService {
     /** Paid, not delivered yet: their points are pending. A cancellation drops them by itself. */
     private static final Set<OrderStatus> PENDING_POINTS_STATUSES =
             EnumSet.of(OrderStatus.PAID, OrderStatus.AWAITING_SHIPPING, OrderStatus.SHIPPED);
+
+    /** History line of a RETURN movement: return uuid, points due, points removed. */
+    private static final String RETURN_DESCRIPTION = "Retour %s : %d point(s) à retirer, %d retiré(s)";
+    /** Same, when the balance could not cover everything: plus the points not taken back. */
+    private static final String RETURN_SHORTFALL_DESCRIPTION = RETURN_DESCRIPTION + ", %d non retiré(s) (solde insuffisant)";
 
     private final LoyaltyAccountRepository loyaltyAccountRepository;
     private final LoyaltyTransactionRepository loyaltyTransactionRepository;
@@ -304,6 +313,65 @@ public class LoyaltyServiceImp implements LoyaltyService {
         loyaltyTransactionRepository.detachOrder(order.getId());
     }
 
+    @Override
+    @Transactional
+    public int removeReturnedPoints(final ReturnRequestEntity returnRequest, final BigDecimal productsRefundedBefore) {
+        final OrderEntity order = returnRequest.getOrder();
+        final Optional<LoyaltyTransactionEntity> earned = loyaltyTransactionRepository.findByOrder_IdAndType(order.getId(), LoyaltyTransactionType.EARN);
+        if (earned.isEmpty()) {
+            log.info("Loyalty: order {} never had its points credited, nothing to take back for return {}", order.getUuid(), returnRequest.getUuid());
+            return 0;
+        }
+        if (loyaltyTransactionRepository.existsByReturnRequest_Id(returnRequest.getId())) {
+            log.info("Loyalty: points of return {} already taken back", returnRequest.getUuid());
+            return 0;
+        }
+        final BigDecimal productsRefunded = returnRequest.getRefundAmount()
+                .subtract(returnRequest.getRefundShippingAmount() != null ? returnRequest.getRefundShippingAmount() : BigDecimal.ZERO);
+        final int due = LoyaltyPointsUtils.pointsForReturn(earned.get().getPoints(), productsRefundedBefore, productsRefunded, returnRequest.isTotalReturn());
+        if (due <= 0) {
+            return 0;
+        }
+
+        // Same order as a redemption: the lots that expire first. Never below 0.
+        final LoyaltyAccountEntity account = earned.get().getAccount();
+        int left = Math.min(due, Math.max(account.getBalance(), 0));
+        final List<LoyaltyTransactionEntity> touched = new ArrayList<>();
+        for (final LoyaltyTransactionEntity lot : loyaltyTransactionRepository.findByAccountAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(account, 0)) {
+            if (left == 0) {
+                break;
+            }
+            final int fromLot = Math.min(left, lot.getRemainingPoints());
+            lot.setRemainingPoints(lot.getRemainingPoints() - fromLot);
+            touched.add(lot);
+            left -= fromLot;
+        }
+        loyaltyTransactionRepository.saveAll(touched);
+        final int removed = Math.min(due, Math.max(account.getBalance(), 0)) - left;
+        account.setBalance(account.getBalance() - removed);
+        loyaltyAccountRepository.save(account);
+
+        final int shortfall = due - removed;
+        loyaltyTransactionRepository.save(LoyaltyTransactionEntity.builder()
+                .account(account)
+                .type(LoyaltyTransactionType.RETURN)
+                .points(-removed)
+                .occurredAt(LocalDateTime.now())
+                .returnRequest(returnRequest)
+                .description(shortfall > 0
+                        ? RETURN_SHORTFALL_DESCRIPTION.formatted(returnRequest.getUuid(), due, removed, shortfall)
+                        : RETURN_DESCRIPTION.formatted(returnRequest.getUuid(), due, removed))
+                .build());
+        if (shortfall > 0) {
+            log.warn("Loyalty: return {} of order {} should take back {} point(s), only {} available: {} not taken back (balance {})",
+                    returnRequest.getUuid(), order.getUuid(), due, removed, shortfall, account.getBalance());
+        } else {
+            log.info("Loyalty: {} point(s) taken back for return {} of order {} (balance {})",
+                    removed, returnRequest.getUuid(), order.getUuid(), account.getBalance());
+        }
+        return removed;
+    }
+
     private static String insufficientPointsMessage(final String tierKey, final int cost, final int available) {
         return "Reward " + tierKey + " costs " + cost + " point(s), " + available + " available";
     }
@@ -350,8 +418,19 @@ public class LoyaltyServiceImp implements LoyaltyService {
                 .occurredAt(transaction.getOccurredAt())
                 .expiresAt(transaction.getExpiresAt())
                 .remainingPoints(transaction.getRemainingPoints())
-                .orderUuid(transaction.getOrder() != null ? transaction.getOrder().getUuid() : null)
+                .orderUuid(orderUuidOf(transaction))
                 .tierKey(transaction.getTierKey())
+                .description(transaction.getDescription())
                 .build();
+    }
+
+    /** The order of the movement; for a RETURN movement (no order of its own), the order of its return. */
+    private static UUID orderUuidOf(final LoyaltyTransactionEntity transaction) {
+        if (transaction.getOrder() != null) {
+            return transaction.getOrder().getUuid();
+        }
+        return transaction.getReturnRequest() != null && transaction.getReturnRequest().getOrder() != null
+                ? transaction.getReturnRequest().getOrder().getUuid()
+                : null;
     }
 }

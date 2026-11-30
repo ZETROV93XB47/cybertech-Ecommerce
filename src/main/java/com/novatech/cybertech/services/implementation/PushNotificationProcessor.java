@@ -4,6 +4,7 @@ import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.annotation.CommunicationTypeHandler;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
+import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.dto.data.StockAlertPayload;
 import com.novatech.cybertech.entities.enums.CommunicationChanel;
 import com.novatech.cybertech.entities.enums.NotificationType;
@@ -29,6 +30,14 @@ public class PushNotificationProcessor implements NotificationProcessor {
     private static final String DELIVERY_WITH_POINTS_BODY = "Votre commande a été livrée : %d points de fidélité sont disponibles.";
     private static final String STOCK_ALERT_TITLE = "De nouveau disponible";
     private static final String STOCK_ALERT_BODY = "%s est de nouveau en stock.";
+    private static final String RETURN_APPROVED_TITLE = "Retour accepté";
+    private static final String RETURN_APPROVED_BODY = "Votre retour est accepté : déposez le colis chez %s, suivi %s.";
+    private static final String RETURN_RECEIVED_TITLE = "Colis retour reçu";
+    private static final String RETURN_RECEIVED_BODY = "Nous avons reçu votre colis retour, il va être inspecté.";
+    private static final String RETURN_REFUSED_TITLE = "Retour refusé";
+    private static final String RETURN_REFUSED_BODY = "Votre retour a été refusé après inspection : %s";
+    private static final String RETURN_REFUNDED_TITLE = "Retour remboursé";
+    private static final String RETURN_REFUNDED_BODY = "Votre retour a été remboursé : %s €.";
 
     private final WebPushDeliveryService webPushDeliveryService;
 
@@ -54,6 +63,13 @@ public class PushNotificationProcessor implements NotificationProcessor {
             return;
         }
 
+        // Product return: the notification opens the order, like the order notifications.
+        if (notificationContext.getPayload() instanceof ReturnNotificationPayload payload) {
+            final PushText text = returnText(notificationContext.getNotificationType(), payload);
+            webPushDeliveryService.sendToSubscription(keycloakId, subscriptionUuid, text.title(), text.body(), payload.getOrderUuid());
+            return;
+        }
+
         final UUID orderUuid = extractOrderUuid(notificationContext);
         final String title;
         final String body;
@@ -72,6 +88,22 @@ public class PushNotificationProcessor implements NotificationProcessor {
         }
 
         webPushDeliveryService.sendToSubscription(keycloakId, subscriptionUuid, title, body, orderUuid);
+    }
+
+    /** Title and body of a Web Push notification. */
+    private record PushText(String title, String body) {
+    }
+
+    /** Title and body of a return notification, one per return step. */
+    private static PushText returnText(final NotificationType type, final ReturnNotificationPayload payload) {
+        return switch (type) {
+            case RETURN_APPROVED -> new PushText(RETURN_APPROVED_TITLE, RETURN_APPROVED_BODY.formatted(payload.getCarrier(), payload.getTrackingNumber()));
+            case RETURN_RECEIVED -> new PushText(RETURN_RECEIVED_TITLE, RETURN_RECEIVED_BODY);
+            case RETURN_REFUSED -> new PushText(RETURN_REFUSED_TITLE, RETURN_REFUSED_BODY.formatted(payload.getRefusalReason()));
+            case RETURN_REFUNDED -> new PushText(RETURN_REFUNDED_TITLE, RETURN_REFUNDED_BODY.formatted(payload.getRefundAmount()));
+            case null, default -> throw new NoStrategyFoundForProcessingTheRequest(
+                    "Web Push is not supported for NotificationType=" + type + " with a return payload");
+        };
     }
 
     private static String deliveryBody(final NotificationContext<?> notificationContext) {

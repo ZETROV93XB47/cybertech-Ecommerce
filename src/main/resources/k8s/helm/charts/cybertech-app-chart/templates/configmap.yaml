@@ -79,6 +79,9 @@ data:
     cybertech.stock.cleanup.job.activated={{ .Values.jobs.stockCleanup.activated }}
     cybertech.stock.cleanup.job.cron={{ .Values.jobs.stockCleanup.cron }}
 
+    # Product returns: simulated inspection off, an admin inspects (POST /admin/returns/{uuid}/inspect)
+    cybertech.returns.auto-inspection.enabled={{ .Values.jobs.returns.autoInspectionEnabled }}
+
     # ============================================================
     # KEYCLOAK / OAUTH2 / JWT CONFIGURATION
     # ============================================================

@@ -1,11 +1,14 @@
 package com.novatech.cybertech.repositories;
 
+import com.novatech.cybertech.dto.data.ReturnInspectionCandidate;
 import com.novatech.cybertech.dto.data.ReturnedQuantity;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -62,4 +65,54 @@ public interface ReturnRequestRepository extends CrudBaseRepository<ReturnReques
             ORDER  BY r.id
             """)
     List<Long> findApprovedIdsBefore(@Param("approvedBefore") LocalDateTime approvedBefore);
+
+    /**
+     * {@code SELECT ... FOR UPDATE} on the return row: serialises two refund requests of the same
+     * return (AFTER_COMMIT listener and {@code RetryReturnRefundsTasklet}).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM ReturnRequestEntity r WHERE r.uuid = :uuid")
+    Optional<ReturnRequestEntity> lockByUuid(@Param("uuid") UUID uuid);
+
+    /** The order of a return, read before the settlement locks that order first thing in its own transaction. */
+    @Query("SELECT r.order.uuid FROM ReturnRequestEntity r WHERE r.uuid = :uuid")
+    Optional<UUID> findOrderUuidByUuid(@Param("uuid") UUID uuid);
+
+    /** Every return of an order (settlement accounting, refund confirmation). */
+    List<ReturnRequestEntity> findByOrder_Id(Long orderId);
+
+    /** {@code RECEIVED} returns received at or before {@code receivedBefore}, for {@code AutoInspectReturnsTasklet}. */
+    @Query("""
+            SELECT new com.novatech.cybertech.dto.data.ReturnInspectionCandidate(r.uuid, r.order.uuid, r.comment)
+            FROM   ReturnRequestEntity r
+            WHERE  r.status = com.novatech.cybertech.entities.enums.ReturnStatus.RECEIVED
+            AND    r.receivedAt <= :receivedBefore
+            ORDER  BY r.id
+            """)
+    List<ReturnInspectionCandidate> findInspectionCandidates(@Param("receivedBefore") LocalDateTime receivedBefore);
+
+    /**
+     * {@code ACCEPTED} returns accepted at or before {@code acceptedBefore} whose refund Stripe has
+     * not accepted yet, with fewer than {@code maxAttempts} failed requests ({@code RetryReturnRefundsTasklet}).
+     */
+    @Query("""
+            SELECT r.uuid FROM ReturnRequestEntity r
+            WHERE  r.status = com.novatech.cybertech.entities.enums.ReturnStatus.ACCEPTED
+            AND    r.refundRequestedAt IS NULL
+            AND    r.acceptedAt <= :acceptedBefore
+            AND    r.refundAttempts < :maxAttempts
+            ORDER  BY r.id
+            """)
+    List<UUID> findUnrequestedRefundUuids(@Param("acceptedBefore") LocalDateTime acceptedBefore, @Param("maxAttempts") int maxAttempts);
+
+    /**
+     * Orders of the {@code ACCEPTED} returns whose refund Stripe accepted at or before
+     * {@code requestedBefore} but whose {@code charge.refunded} never confirmed it ({@code RetryReturnRefundsTasklet}).
+     */
+    @Query("""
+            SELECT DISTINCT r.order.uuid FROM ReturnRequestEntity r
+            WHERE  r.status = com.novatech.cybertech.entities.enums.ReturnStatus.ACCEPTED
+            AND    r.refundRequestedAt <= :requestedBefore
+            """)
+    List<UUID> findOrderUuidsOfUnconfirmedRefunds(@Param("requestedBefore") LocalDateTime requestedBefore);
 }

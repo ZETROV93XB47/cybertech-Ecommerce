@@ -183,7 +183,7 @@ class DiscountCampaignServiceImpTest {
 
     // ---- checkUsageLimit ----
 
-    private static final List<OrderStatus> RELEASED = List.of(OrderStatus.CANCELED, OrderStatus.REFUNDED);
+    private static final List<OrderStatus> RELEASED = List.of(OrderStatus.CANCELED, OrderStatus.REFUNDED, OrderStatus.RETURNED);
 
     private static UserEntity customer() {
         return UserEntity.builder().id(42L).uuid(UUID.randomUUID()).build();

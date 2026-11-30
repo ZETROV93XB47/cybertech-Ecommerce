@@ -194,6 +194,9 @@ jobs:
   stockCleanup:
     activated: true
     cron: "0 */10 * * * *"  # Every 10 minutes
+  
+  returns:
+    autoInspectionEnabled: false  # an admin inspects the received returns
 
 # ============================================================
 # APPLICATION CONFIGURATION

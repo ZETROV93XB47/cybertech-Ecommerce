@@ -2,6 +2,7 @@ package com.novatech.cybertech.services.core;
 
 import com.novatech.cybertech.dto.request.returns.ReturnRequestCreateDto;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,9 +17,9 @@ import java.util.UUID;
  *     <li>{@link #approve} / {@link #reject} (admin): {@code REQUESTED → APPROVED | REJECTED};</li>
  *     <li>{@code APPROVED → RECEIVED}: the simulated transit, {@code RETURNS_UPDATE_JOB}
  *     ({@code ReceiveReturnTransactionalDelegate});</li>
- *     <li>next: the inspection ({@code RECEIVED → ACCEPTED | REFUSED_AFTER_INSPECTION}), then the
- *     refund, restock and loyalty / discount adjustments ({@code ACCEPTED → REFUNDED}, order
- *     {@code RETURNED} / {@code REFUNDED}).</li>
+ *     <li>{@link #inspect} (admin, or the simulated auto-inspection): {@code RECEIVED → ACCEPTED | REFUSED_AFTER_INSPECTION}; the
+ *     acceptance settles the return (refund, restock, loyalty), the refund confirmation makes it {@code REFUNDED} (order
+ *     {@code RETURNED} on a total return, still {@code DELIVERED} on a partial one).</li>
  * </ul>
  */
 public interface ReturnRequestService {
@@ -66,4 +67,15 @@ public interface ReturnRequestService {
      * @throws com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException  not {@code REQUESTED}
      */
     ReturnRequestResponseDto reject(UUID returnUuid, String rejectionReason);
+
+    /**
+     * Admin (or the simulated auto-inspection): {@code RECEIVED → ACCEPTED | REFUSED_AFTER_INSPECTION}.
+     * Accepting settles the return (refund, restock by reason, loyalty, see
+     * {@link ReturnSettlementTransactionalDelegate}); the Stripe refund is requested after commit.
+     *
+     * @param refusalReason required on {@code REFUSE} (checked by the request DTO), ignored on {@code ACCEPT}
+     * @throws com.novatech.cybertech.exceptions.ReturnRequestNotFoundException          unknown return
+     * @throws com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException  not {@code RECEIVED}
+     */
+    ReturnRequestResponseDto inspect(UUID returnUuid, ReturnInspectionDecision decision, String refusalReason);
 }

@@ -1,33 +1,38 @@
 # Retours produit
 
-Session 1 sur 3, livrée le 2026-11-28 : demande de retour, décision admin, transit simulé,
-réception. L'inspection, le remboursement et le reste arrivent aux sessions 2 et 3 (voir la fin).
+Session 1 sur 3 (2026-11-28) : demande de retour, décision admin, transit simulé, réception.
+Session 2 sur 3 (2026-11-30) : inspection (admin ou simulée), calcul et remboursement Stripe,
+remise en stock, fidélité, remise, statut `RETURNED`, notifications. Ce qui reste est listé à la fin.
 
 ## Le circuit
 
 ```
-                 WITHDRAWAL                        batch (1 h)
- commande  ──► REQUESTED ──► APPROVED ─────────────► RECEIVED ──► (session 2)
- DELIVERED        │  admin approve ▲                               ACCEPTED ──► REFUNDED
-                  │                                                REFUSED_AFTER_INSPECTION
-                  └─ admin reject ─► REJECTED
+                 WITHDRAWAL                    batch : transit (1 h)    batch : inspection (10 min)
+ commande  ──► REQUESTED ──► APPROVED ─────────────────► RECEIVED ──┬─► ACCEPTED ──► REFUNDED
+ DELIVERED        │  admin approve ▲                     ou admin   │   (remboursement   (charge.refunded
+                  │                                     /inspect    │    demandé à Stripe)  Stripe)
+                  └─ admin reject ─► REJECTED                       └─► REFUSED_AFTER_INSPECTION
 ```
 
 `ReturnStatus` (libellé français exposé dans `statusLabel`) :
 
-| Statut | Libellé | Utilisé |
+| Statut | Libellé | Quand |
 |---|---|---|
-| `REQUESTED` | Demandé | session 1 |
-| `APPROVED` | Accepté, en attente du colis | session 1 |
-| `REJECTED` | Refusé | session 1 |
-| `RECEIVED` | Colis reçu | session 1 |
-| `ACCEPTED` | Retour validé | session 2 |
-| `REFUSED_AFTER_INSPECTION` | Refusé après inspection | session 2 |
-| `REFUNDED` | Remboursé | session 2 |
+| `REQUESTED` | Demandé | demande d'un motif autre que la rétractation |
+| `APPROVED` | Accepté, en attente du colis | rétractation, ou admin `approve` |
+| `REJECTED` | Refusé | admin `reject` |
+| `RECEIVED` | Colis reçu | transit simulé terminé |
+| `ACCEPTED` | Retour validé | inspection réussie : remboursement calculé et demandé |
+| `REFUSED_AFTER_INSPECTION` | Refusé après inspection | inspection refusée, rien n'est remboursé |
+| `REFUNDED` | Remboursé | Stripe a confirmé le remboursement (`charge.refunded`) |
 
 `ReturnReason` (libellé dans `reasonLabel`) : `WITHDRAWAL` (Droit de rétractation),
 `DEFECTIVE` (Produit défectueux), `WRONG_ITEM` (Erreur de produit), `DAMAGED_IN_TRANSIT`
 (Endommagé pendant la livraison).
+
+La commande reste `DELIVERED` pendant tout le circuit. Elle passe `RETURNED` quand le
+remboursement du retour qui complète le retour de toutes ses unités est confirmé (retour total).
+Après un retour partiel, elle reste `DELIVERED` : d'autres lignes peuvent encore être retournées.
 
 ## Règles d'une demande
 
@@ -53,8 +58,122 @@ réception. L'inspection, le remboursement et le reste arrivent aux sessions 2 e
    est simulé : `RET-<transporteur>-<12 caractères hexadécimaux>` (ex. `RET-DHL-1A2B3C4D5E6F`),
    émis par `ShippingProviderService#createReturnTrackingNumber` ; colonne unique.
 9. Commentaire facultatif, 1 000 caractères au plus.
+10. Les frais de retour sont offerts : rien n'est retenu sur le remboursement.
 
-La commande elle-même ne change pas dans cette session (pas de `RETURNED`, pas de remboursement).
+## Inspection
+
+`RECEIVED → ACCEPTED | REFUSED_AFTER_INSPECTION`, uniquement depuis `RECEIVED` (sinon 409
+`INVALID_RETURN_STATUS_TRANSITION`). Une transaction par retour
+(`ReturnSettlementTransactionalDelegate`, `REQUIRES_NEW`) qui verrouille d'abord la commande, comme
+la demande : deux inspections de la même commande (admin et simulation, ou deux retours) passent
+l'une après l'autre.
+
+- **Refus** : `refusalReason` (obligatoire, ≤ 500), `inspectedAt`, `items[].restocked = false`
+  (les articles sont renvoyés au client). Rien n'est remboursé.
+- **Acceptation** (`inspectedAt`, `acceptedAt`) :
+  1. remboursement calculé (voir plus bas) et figé : `refundAmount`, `refundShippingAmount`,
+     `vatBreakdown`, `totalReturn` ;
+  2. remise en stock selon le motif : `WITHDRAWAL` et `WRONG_ITEM` sont remis en vente
+     (`items[].restocked = true`, le stock du produit augmente, ce qui déclenche aussi les alertes
+     « de nouveau en stock ») ; `DEFECTIVE` et `DAMAGED_IN_TRANSIT` ne le sont pas
+     (`restocked = false`) ;
+  3. fidélité, si les points de la commande ont été crédités (ligne `EARN`) : retrait de
+     `floor(montant produits remboursé)` points (frais de port exclus, comme le gain), cumulé sur
+     les retours de la commande et borné aux points gagnés. Les points sont pris dans les lots qui
+     expirent en premier et le solde ne descend jamais sous 0 : ce qui manque est noté dans la
+     description de la transaction (`RETURN`, une par retour, visible dans l'historique fidélité).
+     Sur un retour total, les points dépensés sur la commande (récompense) sont rendus
+     (`restoreRedeemedPoints`, idempotent) ;
+  4. après le commit, `ReturnRefundListener` demande le remboursement à Stripe (jamais dans la
+     transaction), clé d'idempotence `return-<uuidDuRetour>`. La ligne de paiement `REFUND` est
+     liée à la commande et au paiement remboursé.
+
+### Inspection simulée
+
+`AutoInspectReturnsTasklet` (étape 2 de `RETURNS_UPDATE_JOB`), active par défaut
+(`cybertech.returns.auto-inspection.enabled=true`), **désactivée en prod**
+(`application-prod.properties` et chart Helm `jobs.returns.autoInspectionEnabled: false`) où un
+admin inspecte. Un retour `RECEIVED` depuis plus de `cybertech.returns.inspection-delay` (10 min)
+est inspecté par une règle déterministe (`ReturnInspectionSimulationUtils`) :
+
+- le commentaire du client contient `#REFUSE` (casse indifférente) → refusé, motif
+  « Article non conforme à l'inspection (simulation) » ;
+- sinon → accepté.
+
+Pour tester un refus : créer un retour avec le commentaire `#REFUSE colis abîmé`.
+
+## Calcul du remboursement
+
+`ReturnRefundCalculationUtils` (fonction pure) :
+
+1. La remise de la commande (`discountAmount` : campagne ou récompense fidélité) est répartie sur
+   ses lignes au prorata de leur montant brut (`prix unitaire × quantité`), plus petite ligne
+   d'abord, arrondi au centime `HALF_UP` ; la dernière ligne prend le reste.
+2. Les unités retournées d'une ligne valent `net(déjà réglées + retournées) − net(déjà réglées)`
+   avec `net(k) = round(netLigne × k / quantité)` et `net(quantité) = netLigne` : des retours
+   partiels successifs d'une ligne totalisent exactement son montant net.
+3. **Retour total** (toutes les unités de toutes les lignes acceptées, ce retour compris) : les
+   frais de port sont remboursés aussi, et le remboursement est exactement ce qui reste payé sur
+   la commande (absorbe les centimes d'écart).
+4. Sinon : montant produits, plafonné à ce qui reste payé (remboursements d'une modification de
+   commande ou de retours précédents déjà déduits). `refundShippingAmount = 0`.
+5. TVA : `VatCalculationUtils` sur les unités retournées (taux figés des lignes), port au taux
+   principal.
+
+Exemple : commande A 1 × 400,00 € + B 2 × 50,00 € = 500,00 €, remise 50,00 €, port 10,00 €,
+payé 460,00 €.
+
+- Répartition de la remise : B (100 €, la plus petite) `50 × 100 / 500 = 10,00`, A le reste
+  `40,00`. Nets : A 360,00, B 90,00.
+- Retour 1 : 1 × B → `net(1) − net(0) = 45,00 €`. Partiel, port non remboursé ; 45 points retirés.
+  La commande reste `DELIVERED`.
+- Retour 2 : A + 1 × B → toutes les unités sont rendues : retour total, remboursement
+  `460,00 − 45,00 = 415,00 €` (`360 + 45 + 10` de port, `refundShippingAmount = 10,00`).
+  Après confirmation Stripe : commande `RETURNED`, `returnedAmount = 460,00`, utilisation de la
+  remise libérée, points de récompense rendus.
+
+## Remboursement et confirmation
+
+- `PaymentService#refundWithIdempotencyKey` : un appel Stripe par paiement capturé (le plus
+  récent d'abord, sa part plafonnée à ce qui reste remboursable dessus). Clé `return-<uuid>` pour
+  le dernier paiement capturé, `return-<uuid>-<idPaiement>` pour un paiement plus ancien (commande
+  modifiée et payée deux fois). Un remboursement déjà effectif pour la clé n'est pas redemandé.
+- Le webhook `charge.refunded` (outbox → `handleRefundWithinTransaction`) d'une commande
+  `DELIVERED` marque `REFUNDED` (`refundedAt`) les retours `ACCEPTED` dont tous les remboursements
+  sont effectifs, ajoute leur montant à `returnedAmount` de la commande et la passe `RETURNED`
+  sur un retour total. Sur une commande `DELIVERED` ou `RETURNED`, le chemin générique
+  (`REFUNDED`, libération du stock réservé, points) n'est jamais pris : le stock et la fidélité
+  ont déjà été traités à l'acceptation. Les autres statuts gardent le comportement existant.
+- La libération de l'utilisation de remise (`RETURNED` ajouté aux statuts libérés) a lieu au
+  passage `RETURNED`, donc à la confirmation du remboursement du retour total.
+
+### Reprises (`RetryReturnRefundsTasklet`, étape 3)
+
+- Un retour `ACCEPTED` depuis plus de `cybertech.returns.refund-retry-delay` (5 min) dont Stripe
+  n'a pas accepté le remboursement (erreur, Stripe indisponible) est redemandé avec la même clé :
+  Stripe ne rembourse jamais deux fois. `refundAttempts` et `refundLastError` sont mis à jour ;
+  après `cybertech.returns.refund-max-attempts` (5) échecs, le retour n'est plus repris (log
+  ERROR, remboursement à faire à la main).
+- Un remboursement accepté (`SUCCESS`) depuis plus de `cybertech.returns.refund-confirmation-delay`
+  (1 h) sans `charge.refunded` (webhook perdu, `stripe listen` arrêté) est confirmé localement,
+  comme l'aurait fait le webhook. Stripe n'est pas rappelé : passé les 24 h de la clé
+  d'idempotence, un nouvel appel créerait un second remboursement. Un remboursement `PROCESSING`
+  attend son webhook.
+
+## Notifications
+
+Email ou SMS sur le canal du client, plus Web Push à chaque navigateur abonné, après le commit
+(`NotificationListener`, `WebPushNotificationListener`, via `NotificationRetryableDelivery`) :
+
+| Type | Quand | Objet de l'email | Web Push |
+|---|---|---|---|
+| `RETURN_APPROVED` | retour approuvé (rétractation à la demande, ou admin) | Votre retour est accepté - Cybertech | « Retour accepté » : déposez le colis chez `<transporteur>`, suivi `<numéro>`. |
+| `RETURN_RECEIVED` | colis reçu | Nous avons reçu votre colis retour - Cybertech | « Colis retour reçu » : il va être inspecté. |
+| `RETURN_REFUSED` | refus après inspection | Votre retour a été refusé après inspection - Cybertech | « Retour refusé » : `<motif>` |
+| `RETURN_REFUNDED` | remboursement confirmé | Votre retour a été remboursé - Cybertech | « Retour remboursé » : `<montant>` €. |
+
+Gabarits : `templates/email/return-{approved,received,refused,refunded}.html`. Le Web Push ouvre
+la commande.
 
 ## API
 
@@ -84,21 +203,28 @@ Admin (rôle `ADMIN`) :
 | `GET` | `/api/v1/services/admin/returns?status=REQUESTED&status=…` | 200, page (filtre facultatif, défaut `size=20`, `sort=requestedAt,desc`) |
 | `POST` | `/api/v1/services/admin/returns/{uuid}/approve` | 200 ; 404 `RETURN_REQUEST_NOT_FOUND` ; 409 `INVALID_RETURN_STATUS_TRANSITION` (pas `REQUESTED`) / `CONCURRENT_MODIFICATION` |
 | `POST` | `/api/v1/services/admin/returns/{uuid}/reject` corps `{ "reason": "…" }` (obligatoire, ≤ 500) | 200 ; 400 `INVALID_REQUEST` ; 404 ; 409 comme ci-dessus |
+| `POST` | `/api/v1/services/admin/returns/{uuid}/inspect` corps `{ "decision": "ACCEPT" \| "REFUSE", "refusalReason": "…" }` (motif obligatoire sur `REFUSE`, ≤ 500) | 200 ; 400 `INVALID_REQUEST` ; 404 ; 409 `INVALID_RETURN_STATUS_TRANSITION` (pas `RECEIVED`) / `CONCURRENT_MODIFICATION` |
 
 `ReturnRequestResponseDto` : `uuid`, `orderUuid`, `status` + `statusLabel`, `reason` +
 `reasonLabel`, `comment`, `items[]` (`orderItemUuid`, `productUuid`, `productName`, `quantity`,
-`unitPrice` payé TTC), `trackingNumber`, `carrier`, `requestedAt`, `approvedAt`, `rejectedAt`,
-`rejectionReason`, `receivedAt` (champs absents à `null`).
+`unitPrice` payé TTC, `restocked`), `trackingNumber`, `carrier`, `requestedAt`, `approvedAt`,
+`rejectedAt`, `rejectionReason`, `receivedAt`, `inspectedAt`, `acceptedAt`, `refusalReason`,
+`refundAmount`, `refundShippingAmount`, `totalReturn`, `vatBreakdown[]` (`rate`, `taxableAmount`,
+`vatAmount`, `amountInclTax`), `refundedAt` (champs absents à `null`).
 
-## Transit simulé
+`OrderResponseDto` gagne `returnedAmount` (remboursements de retours confirmés, 0 sans retour,
+compté aussi dans `refundedAmount`). L'historique fidélité gagne `description` (motif d'une
+transaction `RETURN`, avec les points non retirés faute de solde).
 
-Job `RETURNS_UPDATE_JOB` (`ReturnsUpdateJobImp`, ShedLock `returnsUpdateJob`, toutes les 10 min
-comme le job des commandes, actif partout car les transporteurs sont simulés) : étape
-`ReceiveApprovedReturnsTasklet`. Un retour `APPROVED` depuis plus de
-`cybertech.returns.transit-delay` (1 h) passe `RECEIVED` avec `receivedAt`, une transaction par
-retour (`ReceiveReturnTransactionalDelegate`, `REQUIRES_NEW`) : un échec ou un conflit
-optimiste ne bloque pas les autres, le retour est repris au passage suivant. Délai réel : 1 h à
-1 h 10 après l'approbation.
+## Batch
+
+Job `RETURNS_UPDATE_JOB` (`ReturnsUpdateJobImp`, ShedLock `returnsUpdateJob`, toutes les 10 min,
+actif partout car les transporteurs sont simulés), une transaction par retour à chaque étape :
+
+1. `ReceiveApprovedReturnsTasklet` : `APPROVED` depuis plus de `cybertech.returns.transit-delay`
+   (1 h) → `RECEIVED` (`receivedAt`).
+2. `AutoInspectReturnsTasklet` : inspection simulée (voir plus haut), sautée si désactivée.
+3. `RetryReturnRefundsTasklet` : reprises des remboursements.
 
 ## Propriétés
 
@@ -109,6 +235,11 @@ cybertech.returns.window=14d
 cybertech.returns.transit-delay=1h
 cybertech.returns.job.activated=true
 cybertech.returns.job.cron=0 */10 * * * *
+cybertech.returns.auto-inspection.enabled=true    # false dans application-prod.properties
+cybertech.returns.inspection-delay=10m
+cybertech.returns.refund-retry-delay=5m
+cybertech.returns.refund-max-attempts=5
+cybertech.returns.refund-confirmation-delay=1h
 ```
 
 ## Données
@@ -118,18 +249,21 @@ cybertech.returns.job.cron=0 */10 * * * *
   `CONCURRENT_MODIFICATION`).
 - Clés étrangères en `ON DELETE CASCADE` (`@OnDelete`) : supprimer une commande livrée (possible
   côté admin) ou un utilisateur supprime ses retours.
-- Migration à passer avant le déploiement (`ddl-auto=validate`) :
-  `src/main/resources/sql/migrations/2026-11-28-returns.sql` (nouvelles tables seulement,
-  idempotente). Appliquée en local le 2026-11-28 ; schéma validé contre les entités.
+- Session 2 : colonnes `inspectedAt`, `acceptedAt`, `refusalReason`, `totalReturn`,
+  `refundAmount`, `refundShippingAmount`, `vatBreakdown` (JSON), `refundRequestedAt`,
+  `refundAttempts`, `refundLastError`, `refundedAt` sur `returnRequestTable` ; `restocked` sur
+  `returnItemTable` ; `returnedAmount` sur `orderTable` ; `description` et `returnRequestId`
+  (unique, `ON DELETE SET NULL`) sur `loyaltyTransactionTable` (type `RETURN`) ; enum
+  `notificationType` de `notificationTable` complété des 4 types de retour.
+- Migrations à passer avant le déploiement (`ddl-auto=validate`), idempotentes :
+  `sql/migrations/2026-11-28-returns.sql` puis `sql/migrations/2026-11-30-returns-settlement.sql`.
 
-## Sessions suivantes
+## Session 3 (reste à faire)
 
-- **Session 2** : inspection admin (`RECEIVED → ACCEPTED | REFUSED_AFTER_INSPECTION`),
-  remboursement Stripe partiel ou total (`ACCEPTED → REFUNDED`), remise en stock, retrait des
-  points de fidélité gagnés (solde négatif accepté), rendu de l'utilisation de remise, statut de
-  commande `RETURNED` / `REFUNDED`.
-- **Session 3** : notifications (email / Web Push à chaque étape), avoir, collection Postman,
-  prompt front.
+- Avoir (bon d'achat) au lieu d'un remboursement, si retenu.
+- Collection Postman du circuit complet, prompt front.
+- Suivi admin des remboursements abandonnés (après `refund-max-attempts`) : aujourd'hui un log
+  ERROR seulement.
 
 ## À faire côté front
 
@@ -137,6 +271,10 @@ cybertech.returns.job.cron=0 */10 * * * *
   lignes et quantités (reste disponible = quantité commandée − retours non refusés), motif,
   commentaire ; `POST /returns`.
 - Page « Mes retours » (`GET /returns/mine`) et détail (`GET /returns/{uuid}`) : statut, numéro
-  de suivi, motif du refus.
-- Back-office : liste filtrable, boutons « Accepter » / « Refuser » (motif obligatoire).
+  de suivi, motif du refus, montant remboursé (`refundAmount`, dont port), articles remis en
+  stock, dates d'inspection et de remboursement.
+- Commande : afficher `returnedAmount` ; statut `RETURNED`.
+- Historique fidélité : afficher `description` des transactions `RETURN`.
+- Back-office : liste filtrable, boutons « Accepter » / « Refuser » (motif obligatoire) sur un
+  retour `REQUESTED`, et « Inspection : valider / refuser (motif) » sur un retour `RECEIVED`.
 - `npm run gen:api`.

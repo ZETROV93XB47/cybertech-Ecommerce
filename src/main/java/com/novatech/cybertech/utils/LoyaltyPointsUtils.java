@@ -32,6 +32,32 @@ public final class LoyaltyPointsUtils {
         } else {
             paidForProducts = BigDecimal.ZERO;
         }
-        return paidForProducts.max(BigDecimal.ZERO).setScale(0, RoundingMode.DOWN).intValueExact();
+        return floorPoints(paidForProducts);
+    }
+
+    /**
+     * Points to take back for an accepted return, mirroring the earn rule (1 point per euro paid
+     * for the products, rounded down) on the products part of the refunds, cumulated over the
+     * order's returns so that successive partial returns never take back more than one floor of
+     * their sum: {@code min(earned, floor(before + refunded)) - min(earned, floor(before))}. A total
+     * return takes back whatever is left of {@code earnedPoints}.
+     *
+     * @param earnedPoints             points the order earned at delivery
+     * @param productsRefundedBefore   products part of the order's returns accepted before this one
+     * @param productsRefunded         products part of this return's refund (shipping excluded)
+     * @param totalReturn              this return completes the return of the whole order
+     * @return the points due, never negative
+     */
+    public static int pointsForReturn(final int earnedPoints, final BigDecimal productsRefundedBefore,
+                                      final BigDecimal productsRefunded, final boolean totalReturn) {
+        final BigDecimal before = productsRefundedBefore == null ? BigDecimal.ZERO : productsRefundedBefore;
+        final BigDecimal now = productsRefunded == null ? BigDecimal.ZERO : productsRefunded;
+        final int alreadyDue = Math.min(earnedPoints, floorPoints(before));
+        final int dueAfter = totalReturn ? earnedPoints : Math.min(earnedPoints, floorPoints(before.add(now)));
+        return Math.max(0, dueAfter - alreadyDue);
+    }
+
+    private static int floorPoints(final BigDecimal amount) {
+        return amount.max(BigDecimal.ZERO).setScale(0, RoundingMode.DOWN).intValueExact();
     }
 }

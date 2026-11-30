@@ -30,4 +30,12 @@ public class ReturnItemEntity extends BaseEntity<Long> {
 
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
+
+    /**
+     * Set by the inspection: {@code true} when the units went back to the stock (an accepted
+     * {@code WITHDRAWAL} / {@code WRONG_ITEM}), {@code false} when scrapped ({@code DEFECTIVE} /
+     * {@code DAMAGED_IN_TRANSIT}) or sent back to the customer (refused). Null before.
+     */
+    @Column(name = "restocked")
+    private Boolean restocked;
 }

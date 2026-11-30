@@ -4,6 +4,7 @@ import com.novatech.cybertech.dto.data.DeliveryConfirmationPayload;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.NotificationRedrivePayload;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
+import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.dto.data.UserContactDto;
 import com.novatech.cybertech.entities.NotificationEntity;
 import com.novatech.cybertech.entities.enums.NotificationStatus;
@@ -159,6 +160,9 @@ public class NotificationOutcomeRecorder {
         }
         if (context.getPayload() instanceof DeliveryConfirmationPayload delivery) {
             return delivery.getOrderUuid();
+        }
+        if (context.getPayload() instanceof ReturnNotificationPayload returnPayload) {
+            return returnPayload.getOrderUuid();
         }
         return null;
     }

@@ -7,9 +7,11 @@ import com.novatech.cybertech.dto.response.loyalty.LoyaltySummaryResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTierResponseDto;
 import com.novatech.cybertech.dto.response.loyalty.LoyaltyTransactionResponseDto;
 import com.novatech.cybertech.entities.OrderEntity;
+import com.novatech.cybertech.entities.ReturnRequestEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -90,4 +92,18 @@ public interface LoyaltyService {
      * (they stay in the history, without order).
      */
     void releaseOrder(OrderEntity order);
+
+    /**
+     * Takes back the points earned on the products of an accepted return (refund already set on
+     * it), in the caller's transaction: {@link com.novatech.cybertech.utils.LoyaltyPointsUtils#pointsForReturn}
+     * of its products refund, from the lots that expire first. Never below 0: what the balance
+     * cannot cover is not taken and is written in the RETURN movement's description. Does nothing
+     * when the order's points were never credited (no EARN movement) or the return already has
+     * its RETURN movement.
+     *
+     * @param returnRequest          the accepted return ({@code refundAmount}, {@code refundShippingAmount}, {@code totalReturn} set)
+     * @param productsRefundedBefore products part of the order's returns accepted before this one
+     * @return the points actually removed
+     */
+    int removeReturnedPoints(ReturnRequestEntity returnRequest, BigDecimal productsRefundedBefore);
 }

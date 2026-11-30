@@ -1306,4 +1306,32 @@ class StockServiceImpTest {
         verify(stockRepository, times(1)).findByOrderUuid(orderUuid);
         verify(productRepository, atLeastOnce()).lockByUuid(productUuid);
     }
+
+    @Test
+    @DisplayName("restock: adds the returned units to each product, locked, and skips empty quantities")
+    void restock_addsTheReturnedUnits() {
+        UUID laptop = UUID.randomUUID();
+        UUID mouse = UUID.randomUUID();
+        ProductEntity laptopProduct = productWithStock(laptop, 4, 0);
+        when(productRepository.lockByUuid(laptop)).thenReturn(Optional.of(laptopProduct));
+
+        Map<UUID, Integer> quantities = new java.util.HashMap<>();
+        quantities.put(laptop, 2);
+        quantities.put(mouse, 0);
+        service.restock(quantities);
+
+        assertThat(laptopProduct.getStock()).isEqualTo(6);
+        verify(productRepository).save(laptopProduct);
+        verify(productRepository, never()).lockByUuid(mouse);
+    }
+
+    @Test
+    @DisplayName("restock: an unknown product fails the settlement")
+    void restock_unknownProduct_throws() {
+        UUID gone = UUID.randomUUID();
+        when(productRepository.lockByUuid(gone)).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.restock(Map.of(gone, 1)))
+                .isInstanceOf(com.novatech.cybertech.exceptions.ProductNotFoundException.class);
+    }
 }

@@ -1,5 +1,10 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.ReturnEventDto;
+import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
+import com.novatech.cybertech.events.ReturnApprovedEvent;
+import com.novatech.cybertech.services.core.ReturnSettlementTransactionalDelegate;
+import org.springframework.context.ApplicationEventPublisher;
 import com.novatech.cybertech.dto.data.ReturnedQuantity;
 import com.novatech.cybertech.dto.request.returns.ReturnItemRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRequestCreateDto;
@@ -83,6 +88,8 @@ class ReturnRequestServiceImpTest {
     @Mock private OrderRepository orderRepository;
     @Mock private ShippingProviderStrategyFactory shippingProviderStrategyFactory;
     @Mock private ShippingProviderService shippingProviderService;
+    @Mock private ReturnSettlementTransactionalDelegate returnSettlementDelegate;
+    @Mock private ApplicationEventPublisher eventPublisher;
     @Spy private ReturnRequestMapper returnRequestMapper = new ReturnRequestMapperImpl();
 
     @InjectMocks
@@ -451,6 +458,74 @@ class ReturnRequestServiceImpTest {
                     .isInstanceOf(InvalidReturnStatusTransitionException.class);
             assertThat(other.getStatus()).isEqualTo(status);
             verify(returnRequestRepository, never()).saveAndFlush(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Approval events and inspection")
+    class EventsAndInspection {
+
+        @Test
+        void withdrawal_publishesReturnApprovedWithTrackingAndCarrier() {
+            service.requestReturn(user.getKeycloakId(), request(ReturnReason.WITHDRAWAL, null, item(laptop, 1)));
+
+            final ArgumentCaptor<ReturnApprovedEvent> event = ArgumentCaptor.forClass(ReturnApprovedEvent.class);
+            verify(eventPublisher).publishEvent(event.capture());
+            final ReturnEventDto dto = event.getValue().getReturnEventDto();
+            assertThat(dto.getTrackingNumber()).isEqualTo(TRACKING);
+            assertThat(dto.getCarrier()).isEqualTo(ShippingProvider.DHL);
+            assertThat(dto.getOrderUuid()).isEqualTo(order.getUuid());
+            assertThat(dto.getUserContactDto().getEmail()).isEqualTo(user.getEmail());
+        }
+
+        @Test
+        void requestedReturn_publishesNothing() {
+            service.requestReturn(user.getKeycloakId(), request(ReturnReason.DEFECTIVE, null, item(mouse, 1)));
+
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        void adminApproval_publishesReturnApproved() {
+            final ReturnRequestEntity requested = aReturn(ReturnStatus.REQUESTED);
+            when(returnRequestRepository.findByUuid(requested.getUuid())).thenReturn(Optional.of(requested));
+
+            service.approve(requested.getUuid());
+
+            final ArgumentCaptor<ReturnApprovedEvent> event = ArgumentCaptor.forClass(ReturnApprovedEvent.class);
+            verify(eventPublisher).publishEvent(event.capture());
+            assertThat(event.getValue().getReturnEventDto().getReturnUuid()).isEqualTo(requested.getUuid());
+            assertThat(event.getValue().getReturnEventDto().getTrackingNumber()).isEqualTo(TRACKING);
+        }
+
+        @Test
+        void rejection_publishesNothing() {
+            final ReturnRequestEntity requested = aReturn(ReturnStatus.REQUESTED);
+            when(returnRequestRepository.findByUuid(requested.getUuid())).thenReturn(Optional.of(requested));
+
+            service.reject(requested.getUuid(), "no");
+
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        void inspect_delegatesWithTheOrderOfTheReturn() {
+            final UUID returnUuid = UUID.randomUUID();
+            final ReturnRequestResponseDto settled = ReturnRequestResponseDto.builder().uuid(returnUuid).status(ReturnStatus.ACCEPTED).build();
+            when(returnRequestRepository.findOrderUuidByUuid(returnUuid)).thenReturn(Optional.of(order.getUuid()));
+            when(returnSettlementDelegate.inspect(order.getUuid(), returnUuid, ReturnInspectionDecision.REFUSE, "used")).thenReturn(settled);
+
+            assertThat(service.inspect(returnUuid, ReturnInspectionDecision.REFUSE, "used")).isSameAs(settled);
+        }
+
+        @Test
+        void inspect_unknownReturn_returnRequestNotFound() {
+            final UUID returnUuid = UUID.randomUUID();
+            when(returnRequestRepository.findOrderUuidByUuid(returnUuid)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.inspect(returnUuid, ReturnInspectionDecision.ACCEPT, null))
+                    .isInstanceOf(ReturnRequestNotFoundException.class);
+            verifyNoInteractions(returnSettlementDelegate);
         }
     }
 

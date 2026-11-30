@@ -4,6 +4,8 @@ import com.novatech.cybertech.entities.enums.LoyaltyTransactionType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.LocalDateTime;
 
@@ -23,13 +25,16 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Table(name = "loyaltyTransactionTable",
-        uniqueConstraints = @UniqueConstraint(name = "uk_loyalty_tx_order_type", columnNames = {"orderId", "type"}),
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_loyalty_tx_order_type", columnNames = {"orderId", "type"}),
+                @UniqueConstraint(name = "uk_loyalty_tx_return_request", columnNames = "returnRequestId")
+        },
         indexes = {
                 @Index(name = "idx_loyalty_tx_account_occurred", columnList = "accountId, occurredAt"),
                 @Index(name = "idx_loyalty_tx_lot_expiry", columnList = "type, remainingPoints, expiresAt")
         })
-@ToString(callSuper = true, exclude = {"account", "order"})
-@EqualsAndHashCode(callSuper = true, exclude = {"account", "order"})
+@ToString(callSuper = true, exclude = {"account", "order", "returnRequest"})
+@EqualsAndHashCode(callSuper = true, exclude = {"account", "order", "returnRequest"})
 public class LoyaltyTransactionEntity extends BaseEntity<Long> {
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -40,7 +45,7 @@ public class LoyaltyTransactionEntity extends BaseEntity<Long> {
     @Column(name = "type", nullable = false, length = 20)
     private LoyaltyTransactionType type;
 
-    /** Signed: positive for EARN / REDEEM_CANCELED, negative for REDEEM / EXPIRE. */
+    /** Signed: positive for EARN / REDEEM_CANCELED, negative for REDEEM / EXPIRE / RETURN. */
     @Column(name = "points", nullable = false)
     private int points;
 
@@ -63,4 +68,19 @@ public class LoyaltyTransactionEntity extends BaseEntity<Long> {
     /** REDEEM / REDEEM_CANCELED: the tier whose reward was used. */
     @Column(name = "tierKey", length = 50)
     private String tierKey;
+
+    /**
+     * RETURN only: the return whose accepted refund removed the points. Linked to the return, not
+     * to the order ({@link #order} stays null): an order can have several returns and
+     * {@code uk_loyalty_tx_order_type} allows one row per order and type. One RETURN row per
+     * return; it stays in the history (link set to null) if the return goes with its order.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    @JoinColumn(name = "returnRequestId", foreignKey = @ForeignKey(name = "fk_loyalty_tx_return_request"))
+    private ReturnRequestEntity returnRequest;
+
+    /** Free text of the movement (RETURN: points due, points removed, shortfall). */
+    @Column(name = "description", length = 255)
+    private String description;
 }

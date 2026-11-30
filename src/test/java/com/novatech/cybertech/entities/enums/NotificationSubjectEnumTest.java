@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NotificationSubjectEnumTest {
 
     @Test
-    void hasNineSubjects() {
+    void hasThirteenSubjects() {
         assertThat(NotificationSubject.values()).containsExactly(
                 NotificationSubject.ORDER_CANCELLATION,
                 NotificationSubject.ORDER_PENDING_PAYMENT,
@@ -19,7 +19,11 @@ class NotificationSubjectEnumTest {
                 NotificationSubject.SHIPPING_CONFIRMATION,
                 NotificationSubject.RECOMMENDATION_DIGEST,
                 NotificationSubject.STOCK_ALERT,
-                NotificationSubject.DELIVERY_CONFIRMATION);
+                NotificationSubject.DELIVERY_CONFIRMATION,
+                NotificationSubject.RETURN_APPROVED,
+                NotificationSubject.RETURN_RECEIVED,
+                NotificationSubject.RETURN_REFUSED,
+                NotificationSubject.RETURN_REFUNDED);
     }
 
     @ParameterizedTest

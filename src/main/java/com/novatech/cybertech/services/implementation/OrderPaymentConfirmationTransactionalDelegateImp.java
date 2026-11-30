@@ -14,6 +14,7 @@ import com.novatech.cybertech.events.PaymentSucceededEvent;
 import com.novatech.cybertech.exceptions.PaymentNotFoundException;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.ReturnRefundTransactionalDelegate;
 import com.novatech.cybertech.services.core.StockService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.novatech.cybertech.utils.RecommendationSignalUtils;
@@ -75,10 +76,18 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
             EnumSet.of(OrderStatus.PAID, OrderStatus.AWAITING_SHIPPING, OrderStatus.SHIPPED,
                     OrderStatus.DELIVERED, OrderStatus.RETURNED, OrderStatus.CANCELED);
 
+    /**
+     * Refunds of these orders are refunds of product returns (see {@link #handleRefundWithinTransaction}):
+     * {@code DELIVERED} (returns being refunded) and {@code RETURNED} (every unit returned, a late
+     * or duplicate {@code charge.refunded} changes nothing).
+     */
+    private static final Set<OrderStatus> RETURN_REFUND_STATES = EnumSet.of(OrderStatus.DELIVERED, OrderStatus.RETURNED);
+
     private final StockService stockService;
     private final OrderRepository orderRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final LoyaltyService loyaltyService;
+    private final ReturnRefundTransactionalDelegate returnRefundDelegate;
 
     /**
      * Commits the reserved stock and marks the order as {@link OrderStatus#PAID} on a successful
@@ -179,6 +188,20 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
         if (!REFUNDABLE_STATES.contains(order.getStatus())) {
             log.info("Order {} is in {} (not refundable / already refunded) — ignoring stale/duplicate refund event",
                     order.getUuid(), order.getStatus());
+            return;
+        }
+
+        // A delivered order can only be refunded through its returns (cancel / update are closed
+        // once shipped): mark the refunded returns, the order becomes RETURNED on a total return
+        // and stays DELIVERED otherwise. Never the generic path below: the returned units were
+        // restocked and the loyalty points adjusted at acceptance — releaseStock would restock
+        // the committed reservation a second time, and REFUNDED is not the status of a return.
+        if (RETURN_REFUND_STATES.contains(order.getStatus())) {
+            final int refundedReturns = order.getStatus() == OrderStatus.DELIVERED
+                    ? returnRefundDelegate.confirmRefundsWithinTransaction(order)
+                    : 0;
+            log.info("Order {}: refund of a return ({} return(s) marked refunded), order {}",
+                    order.getUuid(), refundedReturns, order.getStatus());
             return;
         }
 

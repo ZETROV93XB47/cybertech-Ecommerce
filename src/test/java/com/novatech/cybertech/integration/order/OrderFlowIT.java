@@ -108,7 +108,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @RecordApplicationEvents
 @Import({TestcontainersConfiguration.class, OrderFlowIT.TestPaymentConfig.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class OrderFlowIT {
+public class OrderFlowIT {
 
     @Autowired
     private MockMvc mockMvc;
@@ -930,7 +930,7 @@ class OrderFlowIT {
      * that {@code PaymentServiceImp.attemptPayment} routes through the mock.
      */
     @TestConfiguration
-    static class TestPaymentConfig {
+    public static class TestPaymentConfig {
 
         @Bean
         @Primary

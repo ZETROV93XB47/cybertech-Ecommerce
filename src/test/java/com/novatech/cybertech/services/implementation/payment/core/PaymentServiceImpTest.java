@@ -658,4 +658,81 @@ class PaymentServiceImpTest {
             assertThat(result.getStripePaymentID()).isEqualTo("re_ok");
         }
     }
+
+    @Nested
+    @DisplayName("refundWithIdempotencyKey (refund of a product return)")
+    class RefundWithIdempotencyKey {
+
+        private static final String KEY = "return-0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60";
+
+        private PaymentEntity captured() {
+            return PaymentEntityBuilder.aValidPaymentBuilder().id(5L).stripePaymentID("pi_captured").build();
+        }
+
+        @Test
+        @DisplayName("new key: PROCESSING row flushed before Stripe, then the processor's status")
+        void newKey_createsTheRefundRowThenCallsStripe() {
+            final OrderEntity order = newOrder();
+            final PaymentEntity payment = captured();
+            when(paymentAttemptRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+            when(paymentAttemptRepository.saveAndFlush(any(PaymentEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(paymentStrategyFactory.getServiceFromPaymentType(PaymentType.VISA)).thenReturn(processor);
+            when(processor.refund(order.getUuid(), tenEur(), KEY, "pi_captured"))
+                    .thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_return"));
+            wireSaveReturnsArg();
+
+            final PaymentEntity result = service.refundWithIdempotencyKey(order, payment, tenEur(), KEY);
+
+            assertThat(result.getTransactionType()).isEqualTo(TransactionType.REFUND);
+            assertThat(result.getIdempotencyKey()).isEqualTo(KEY);
+            assertThat(result.getOriginalPayment()).isSameAs(payment);
+            assertThat(result.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
+            assertThat(result.getStripePaymentID()).isEqualTo("re_return");
+            final InOrder ord = inOrder(paymentAttemptRepository, processor);
+            ord.verify(paymentAttemptRepository).saveAndFlush(any(PaymentEntity.class));
+            ord.verify(processor).refund(order.getUuid(), tenEur(), KEY, "pi_captured");
+            verifyNoInteractions(idempotencyKeyService);
+        }
+
+        @Test
+        @DisplayName("key already accepted by Stripe: returned as is, Stripe not called again")
+        void effectiveRefund_isNotSentAgain() {
+            final PaymentEntity existing = PaymentEntityBuilder.aValidPaymentBuilder().transactionType(TransactionType.REFUND)
+                    .idempotencyKey(KEY).status(PaymentAttemptStatus.PROCESSING).build();
+            when(paymentAttemptRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(existing));
+
+            assertThat(service.refundWithIdempotencyKey(newOrder(), captured(), tenEur(), KEY)).isSameAs(existing);
+            verifyNoInteractions(paymentStrategyFactory, processor);
+        }
+
+        @Test
+        @DisplayName("key rejected before: the same row is sent again with the same key")
+        void rejectedRefund_isRetriedOnTheSameRow() {
+            final OrderEntity order = newOrder();
+            final PaymentEntity rejected = PaymentEntityBuilder.aValidPaymentBuilder().transactionType(TransactionType.REFUND)
+                    .idempotencyKey(KEY).status(PaymentAttemptStatus.FAILED).build();
+            when(paymentAttemptRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(rejected));
+            when(paymentAttemptRepository.saveAndFlush(rejected)).thenReturn(rejected);
+            when(paymentStrategyFactory.getServiceFromPaymentType(PaymentType.VISA)).thenReturn(processor);
+            when(processor.refund(order.getUuid(), tenEur(), KEY, "pi_captured"))
+                    .thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_retry"));
+            wireSaveReturnsArg();
+
+            final PaymentEntity result = service.refundWithIdempotencyKey(order, captured(), tenEur(), KEY);
+
+            assertThat(result).isSameAs(rejected);
+            assertThat(result.getStatus()).isEqualTo(PaymentAttemptStatus.SUCCESS);
+        }
+
+        @Test
+        @DisplayName("concurrent attempt under the same key: caught by the unique constraint, Stripe not called")
+        void concurrentAttempt_isRefused() {
+            when(paymentAttemptRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+            when(paymentAttemptRepository.saveAndFlush(any(PaymentEntity.class))).thenThrow(new DataIntegrityViolationException("uk"));
+
+            assertThatThrownBy(() -> service.refundWithIdempotencyKey(newOrder(), captured(), tenEur(), KEY))
+                    .isInstanceOf(PaymentAlreadyCompletedForThisOrderException.class);
+            verifyNoInteractions(processor);
+        }
+    }
 }

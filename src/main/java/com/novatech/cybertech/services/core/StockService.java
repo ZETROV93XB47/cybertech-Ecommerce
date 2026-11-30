@@ -33,4 +33,12 @@ public interface StockService {
      *         the old reservation) rolls back with the transaction.
      */
     void resizeReservation(UUID orderUuid, Map<UUID, Integer> newQuantities);
+
+    /**
+     * Puts returned units back on sale: {@code stock += quantity} per product (accepted return,
+     * see {@code ReturnSettlementTransactionalDelegate}), in the caller's transaction.
+     *
+     * @throws com.novatech.cybertech.exceptions.ProductNotFoundException when a product no longer exists
+     */
+    void restock(Map<UUID, Integer> quantities);
 }

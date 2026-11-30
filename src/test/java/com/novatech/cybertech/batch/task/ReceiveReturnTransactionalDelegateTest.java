@@ -2,7 +2,10 @@ package com.novatech.cybertech.batch.task;
 
 import com.novatech.cybertech.entities.ReturnRequestEntity;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
+import com.novatech.cybertech.events.ReturnReceivedEvent;
 import com.novatech.cybertech.repositories.ReturnRequestRepository;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,6 +24,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +33,7 @@ class ReceiveReturnTransactionalDelegateTest {
     private static final LocalDateTime CUTOFF = LocalDateTime.now().minusHours(1);
 
     @Mock private ReturnRequestRepository returnRequestRepository;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private ReceiveReturnTransactionalDelegate delegate;
@@ -43,6 +48,10 @@ class ReceiveReturnTransactionalDelegateTest {
         assertThat(approved.getStatus()).isEqualTo(ReturnStatus.RECEIVED);
         assertThat(approved.getReceivedAt()).isCloseTo(LocalDateTime.now(), within(5, SECONDS));
         verify(returnRequestRepository).saveAndFlush(approved);
+        final ArgumentCaptor<ReturnReceivedEvent> event = ArgumentCaptor.forClass(ReturnReceivedEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().getReturnEventDto().getReturnUuid()).isEqualTo(approved.getUuid());
+        assertThat(event.getValue().getReturnEventDto().getTrackingNumber()).isEqualTo("RET-DHL-ABC");
     }
 
     @Test
@@ -63,6 +72,7 @@ class ReceiveReturnTransactionalDelegateTest {
 
         assertThat(approved.getStatus()).isEqualTo(ReturnStatus.APPROVED);
         verify(returnRequestRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
