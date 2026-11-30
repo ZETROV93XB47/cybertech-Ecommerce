@@ -28,6 +28,8 @@ import com.novatech.cybertech.events.OrderCreatedEvent;
 import com.novatech.cybertech.events.OrderUpdatedEvent;
 import com.novatech.cybertech.exceptions.*;
 import com.novatech.cybertech.mappers.entity.OrderMapper;
+import com.novatech.cybertech.repositories.BankCardRepository;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
 import com.novatech.cybertech.repositories.UserRepository;
@@ -85,6 +87,8 @@ public class OrderManagementServiceImp implements OrderManagementService {
     private final PaymentService paymentService;
 
     private final UserRepository userRepository;
+    private final CartRepository cartRepository;
+    private final BankCardRepository bankCardRepository;
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
 
@@ -575,7 +579,8 @@ public class OrderManagementServiceImp implements OrderManagementService {
     public OrderQuoteResponseDto quote(final OrderQuoteRequestDto req, final Jwt jwt) {
         final String keycloakId = resolveKeycloakIdFromJwt(jwt);
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException(USER_NOT_FOUND_MESSAGE));
-        final List<CartItemEntity> cartItems = OrderPricingUtils.requireCartItems(user.getCartEntity(), EMPTY_CART_QUOTE_MESSAGE);
+        final List<CartItemEntity> cartItems = OrderPricingUtils.requireCartItems(
+                cartRepository.findByUserEntity_Id(user.getId()).orElse(null), EMPTY_CART_QUOTE_MESSAGE);
 
         final LoyaltyReward reward = loyaltyService.resolveReward(user, req.getLoyaltyTierKey(), req.getDiscountKey());
         final Map<String, BigDecimal> vatRates = vatRateService.currentRates(cartItems.stream().map(CartItemEntity::getProductEntity).toList());
@@ -771,16 +776,18 @@ public class OrderManagementServiceImp implements OrderManagementService {
     }
 
     private void validateUserBeforeProcessingPayment(final UserEntity userEntity) {
-        validateUserBeforeProcessingPayment(orderValidatorChain, userEntity);
+        validateUserBeforeProcessingPayment(orderValidatorChain, bankCardRepository, userEntity);
     }
 
     /**
      * Package-private (not {@code private}): also called by
      * {@link OrderCreationTransactionalDelegateImp}, which needs the same guard but injects its
-     * own {@link OrderValidator} instance (separate bean).
+     * own {@link OrderValidator} instance (separate bean). The card is resolved through
+     * {@link BankCardRepository#findByUserEntity_Id} ({@code UserEntity} has no inverse card field).
      */
-    static void validateUserBeforeProcessingPayment(final OrderValidator orderValidatorChain, final UserEntity userEntity) {
-        final BankCardEntity bankCardEntity = Optional.ofNullable(userEntity.getBankCardEntity())
+    static void validateUserBeforeProcessingPayment(final OrderValidator orderValidatorChain, final BankCardRepository bankCardRepository,
+                                                    final UserEntity userEntity) {
+        final BankCardEntity bankCardEntity = bankCardRepository.findByUserEntity_Id(userEntity.getId())
                 .orElseThrow(() -> new BankCardNotFoundException("No bank card set, please, add a bank card and retry ..."));
         final OrderValidationDto orderValidationDto = OrderValidationDto.builder()
                 .isUserActive(userEntity.getIsActive())

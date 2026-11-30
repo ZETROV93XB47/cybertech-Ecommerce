@@ -23,6 +23,8 @@ import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.mappers.entity.OrderMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.CartRepository;
+import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.StockService;
@@ -69,6 +71,8 @@ class OrderPriceBreakdownTest {
     private static final String BOGO = "BUY_ONE_GET_ONE_FREE";
 
     @Mock private UserRepository userRepository;
+    @Mock private BankCardRepository bankCardRepository;
+    @Mock private CartRepository cartRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private StockService stockService;
     @Mock private OrderValidator orderValidatorChain;
@@ -97,7 +101,7 @@ class OrderPriceBreakdownTest {
         final OrderPriceCalculationServiceImp priceService =
                 new OrderPriceCalculationServiceImp(discountStrategyFactory, discountCampaignService, shippingFactory);
 
-        delegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
+        delegate = new OrderCreationTransactionalDelegateImp(userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
         lenient().when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -105,8 +109,8 @@ class OrderPriceBreakdownTest {
     private void cartWith(final Object... priceThenQuantity) {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(KEYCLOAK_ID)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final List<CartItemEntity> items = new ArrayList<>();
         for (int i = 0; i < priceThenQuantity.length; i += 2) {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder()
@@ -115,7 +119,7 @@ class OrderPriceBreakdownTest {
             items.add(CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity((Integer) priceThenQuantity[i + 1]).build());
         }
         final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user).cartItems(items).build();
-        user.setCartEntity(cart);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         when(userRepository.findByKeycloakId(KEYCLOAK_ID)).thenReturn(Optional.of(user));
     }
 

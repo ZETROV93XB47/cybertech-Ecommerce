@@ -47,8 +47,10 @@ import java.util.stream.Collectors;
  * {@code cartRepository.findByOwnerKeycloakIdForUpdate(keycloakId)} — a {@code SELECT ... FOR UPDATE}
  * pessimistic row lock — as a second, DB-level line of defence on top of the Redis lock. That has
  * been dropped: the per-user Redis lock held by {@code CartServiceImp.addItemsToCart} is now the
- * sole serialisation point. The cart is resolved with a plain {@code user.getCartEntity()} lazy
- * load, exactly as the prior code did. The trade-off is documented on
+ * sole serialisation point. The user is resolved first (it must exist), then its cart with a plain,
+ * non-locking {@code cartRepository.findByUserEntity_Id(user.getId())} lookup ({@code UserEntity}
+ * has no inverse {@code cartEntity} field any more: a non-owning {@code @OneToOne} cost one extra
+ * SELECT for every user loaded). The trade-off is documented on
  * {@code CartServiceImp.addItemsToCart}.
  */
 @Slf4j
@@ -75,10 +77,10 @@ public class CartWriteTransactionalDelegateImp implements CartWriteTransactional
         final List<ProductEntity> products = productRepository.findAllByUuidIn(productsToAdd.keySet());
         final Map<UUID, ProductEntity> productMap = products.stream().collect(Collectors.toMap(ProductEntity::getUuid, p -> p));
 
-        // Layer 3 removed — resolve the cart by lazy navigation. The per-user Redis lock (held by
+        // Layer 3 removed — plain (non-locking) repository lookup. The per-user Redis lock (held by
         // the caller) already serialises the read-modify-write, so a SELECT ... FOR UPDATE is no
-        // longer needed. A brand-new user has no cart yet -> getCartEntity() is null and we create one.
-        CartEntity cartEntity = user.getCartEntity();
+        // longer needed. A brand-new user has no cart yet -> the lookup is empty and we create one.
+        CartEntity cartEntity = findCartOrNull(user);
 
         if (cartEntity == null) {
             cartEntity = CartEntity.builder()
@@ -131,7 +133,7 @@ public class CartWriteTransactionalDelegateImp implements CartWriteTransactional
     @Transactional
     public CartResponseDto removeItemWithinTransaction(final UUID productUuid, final String keycloakId) {
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
-        final CartEntity cart = user.getCartEntity();
+        final CartEntity cart = findCartOrNull(user);
 
         if (cart != null && cart.getCartItems() != null) {
             final Map<UUID, CartLine> before = RecommendationSignalUtils.snapshot(cart.getCartItems());
@@ -151,7 +153,7 @@ public class CartWriteTransactionalDelegateImp implements CartWriteTransactional
     @Transactional
     public CartResponseDto decreaseQuantityWithinTransaction(final CartItemRemoveRequestDto cartItemRemoveRequestDto, final String keycloakId) {
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
-        final CartEntity cart = user.getCartEntity();
+        final CartEntity cart = findCartOrNull(user);
 
         if (cart == null || cart.getCartItems() == null || cart.getCartItems().isEmpty()) {
             throw new CartIsEmptyException("Cannot decrease quantity from an empty cart.");
@@ -180,7 +182,7 @@ public class CartWriteTransactionalDelegateImp implements CartWriteTransactional
     @Transactional
     public CartResponseDto clearCartWithinTransaction(final String keycloakId, final boolean userInitiated) {
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
-        final CartEntity cart = user.getCartEntity();
+        final CartEntity cart = findCartOrNull(user);
 
         if (cart == null || cart.getCartItems() == null) {
             log.info("Clear cart: user {} has no cart, nothing to do", LogSafetyUtils.maskUuid(keycloakId));
@@ -251,6 +253,11 @@ public class CartWriteTransactionalDelegateImp implements CartWriteTransactional
         final CartEntity saved = cartRepository.save(cart);
         publishCartSignals(keycloakId, before, cart);
         return cartMapper.mapFromEntityToResponseDto(saved);
+    }
+
+    /** The user's cart through the owning side, or {@code null} for a user who never had one. */
+    private CartEntity findCartOrNull(final UserEntity user) {
+        return cartRepository.findByUserEntity_Id(user.getId()).orElse(null);
     }
 
     /**

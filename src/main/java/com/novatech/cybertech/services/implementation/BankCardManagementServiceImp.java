@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -35,6 +36,7 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
 
     /** Canonical expiry format. Matches {@code BankCardCreationRequestDto} validation. */
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yyyy");
+    private static final String NO_CARD_FOR_USER_MESSAGE = "No bank card found for this user.";
 
     private final BankCardMapper bankCardMapper;
     private final UserRepository userRepository;
@@ -64,12 +66,12 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
     public BankCardResponseDto addBankCard(String keycloakId, BankCardCreationRequestDto dto) {
         UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        if (user.getBankCardEntity() != null) {
-            log.warn("Add bank card rejected: user {} already has card {}", user.getUuid(), user.getBankCardEntity().getUuid());
+        findCardOf(user).ifPresent(existing -> {
+            log.warn("Add bank card rejected: user {} already has card {}", user.getUuid(), existing.getUuid());
             throw new BankCardAlreadyExistsException("User already has a bank card.");
-        }
+        });
 
-        final BankCardEntity savedCard = saveNewCard(user, buildCard(user, dto));
+        final BankCardEntity savedCard = bankCardRepository.save(buildCard(user, dto));
         log.info("Bank card {} (**** {}) added for user {}", savedCard.getUuid(), savedCard.getLastFourDigits(), user.getUuid());
         return bankCardMapper.mapFromEntityToResponseDto(savedCard);
     }
@@ -86,15 +88,15 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
 
         final BankCardEntity newCard = buildCard(user, dto);
 
-        final BankCardEntity oldCard = user.getBankCardEntity();
+        final BankCardEntity oldCard = findCardOf(user).orElse(null);
         if (oldCard != null) {
-            detachAndDelete(user, oldCard);
+            bankCardRepository.delete(oldCard);
             // Hibernate flushes INSERTs before DELETEs: without this the new row would clash with
             // the old one on the unique user_id column.
             bankCardRepository.flush();
         }
 
-        final BankCardEntity savedCard = saveNewCard(user, newCard);
+        final BankCardEntity savedCard = bankCardRepository.save(newCard);
         log.info("Bank card of user {} replaced: {} -> {} (**** {})", user.getUuid(),
                 oldCard == null ? null : oldCard.getUuid(), savedCard.getUuid(), savedCard.getLastFourDigits());
         return bankCardMapper.mapFromEntityToResponseDto(savedCard);
@@ -105,12 +107,9 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
     public void deleteBankCard(String keycloakId) {
         UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        BankCardEntity bankCard = user.getBankCardEntity();
-        if (bankCard == null) {
-            throw new BankCardNotFoundException("No bank card found for this user.");
-        }
+        final BankCardEntity bankCard = findCardOf(user).orElseThrow(() -> new BankCardNotFoundException(NO_CARD_FOR_USER_MESSAGE));
 
-        detachAndDelete(user, bankCard);
+        bankCardRepository.delete(bankCard);
         log.info("Bank card {} (**** {}) deleted by its owner {}", bankCard.getUuid(), bankCard.getLastFourDigits(), user.getUuid());
     }
 
@@ -125,10 +124,7 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
     public BankCardResponseDto updateBankCard(final String keycloakId, final BankCardUpdateRequestDto dto) {
         UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        BankCardEntity bankCard = user.getBankCardEntity();
-        if (bankCard == null) {
-            throw new BankCardNotFoundException("No bank card found for this user.");
-        }
+        final BankCardEntity bankCard = findCardOf(user).orElseThrow(() -> new BankCardNotFoundException(NO_CARD_FOR_USER_MESSAGE));
 
         // Expiry guard — a card may only be updated to a non-past expiry.
         if (dto.getExpiryDate() != null && !dto.getExpiryDate().isBlank()) {
@@ -174,11 +170,7 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
                             LogSafetyUtils.maskUuid(keycloakId),
                             uuid,
                             LogSafetyUtils.maskUuid(ownerKeycloakId));
-                    if (card.getUserEntity() != null) {
-                        detachAndDelete(card.getUserEntity(), card);
-                    } else {
-                        bankCardRepository.delete(card);
-                    }
+                    bankCardRepository.delete(card);
                 },
                 () -> log.warn("ADMIN-AUDIT: admin '{}' attempted to delete non-existent bank card {}",
                         LogSafetyUtils.maskUuid(keycloakId), uuid));
@@ -216,21 +208,13 @@ public class BankCardManagementServiceImp implements BankCardManagementService {
         return bankCardEntity;
     }
 
-    /** Saves the card and links it back on the user, so the managed user never points at a stale card. */
-    private BankCardEntity saveNewCard(final UserEntity user, final BankCardEntity card) {
-        final BankCardEntity savedCard = bankCardRepository.save(card);
-        user.setBankCardEntity(savedCard);
-        return savedCard;
-    }
-
     /**
-     * Unlinks the card from its user before deleting it. {@code UserEntity.bankCardEntity} cascades
-     * ALL: left in place, the reference re-persists the card at flush and the delete is silently
-     * undone (the endpoint answered 204 while the card stayed).
+     * The user's card, resolved through the owning side. {@code UserEntity} deliberately has no
+     * inverse {@code bankCardEntity} field: a non-owning {@code @OneToOne} is always loaded
+     * eagerly without bytecode enhancement, i.e. one extra SELECT for every user loaded.
      */
-    private void detachAndDelete(final UserEntity user, final BankCardEntity card) {
-        user.setBankCardEntity(null);
-        bankCardRepository.delete(card);
+    private Optional<BankCardEntity> findCardOf(final UserEntity user) {
+        return bankCardRepository.findByUserEntity_Id(user.getId());
     }
 
     /**

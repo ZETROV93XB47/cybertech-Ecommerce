@@ -180,7 +180,7 @@ class CartFlowIT {
         // DB assertion: a CartEntity exists with one CartItem qty=2
         transactionTemplate.executeWithoutResult(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            CartEntity cart = reloaded.getCartEntity();
+            CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart).as("cart should be created on first add").isNotNull();
             assertThat(cart.getCartItems()).hasSize(1);
             assertThat(cart.getCartItems().get(0).getQuantity()).isEqualTo(2);
@@ -218,7 +218,7 @@ class CartFlowIT {
 
         transactionTemplate.executeWithoutResult(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            CartEntity cart = reloaded.getCartEntity();
+            CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart.getCartItems()).hasSize(1);
             assertThat(cart.getCartItems().get(0).getQuantity()).isEqualTo(3);
         });
@@ -239,7 +239,7 @@ class CartFlowIT {
 
         transactionTemplate.executeWithoutResult(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            CartEntity cart = reloaded.getCartEntity();
+            CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart).isNotNull();
             assertThat(cart.getCartItems()).isEmpty();
         });
@@ -373,7 +373,7 @@ class CartFlowIT {
         // races and the second thread overwrites the first.
         transactionTemplate.executeWithoutResult(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            CartEntity cart = reloaded.getCartEntity();
+            CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart).isNotNull();
             assertThat(cart.getCartItems()).hasSize(1);
             assertThat(cart.getCartItems().get(0).getQuantity())
@@ -437,7 +437,7 @@ class CartFlowIT {
 
         transactionTemplate.executeWithoutResult(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            CartEntity cart = reloaded.getCartEntity();
+            CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart).isNotNull();
             assertThat(cart.getCartItems()).hasSize(1);
             assertThat(cart.getCartItems().get(0).getQuantity())
@@ -477,7 +477,7 @@ class CartFlowIT {
         addItems(seededProduct.getUuid(), 1);
         UUID userACartUuid = transactionTemplate.execute(tx -> {
             UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            return reloaded.getCartEntity().getUuid();
+            return cartRepository.findByUserEntity_Id(reloaded.getId()).orElseThrow().getUuid();
         });
 
         // User B (different keycloakId, no cart of their own)

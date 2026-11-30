@@ -203,12 +203,9 @@ public class OrderFlowIT {
         assertThat(userRepository.findByKeycloakId(keycloakId)).isPresent();
         assertThat(productRepository.findByUuid(productUuid)).isPresent();
         assertThat(productRepository.findByUuid(productUuid).get().getStock()).isEqualTo(10);
-        // Bank card is wired via the user OneToOne link — it must be reachable through the user.
-        // Wrapped in a TX: UserEntity.bankCardEntity is genuinely lazy now (bytecode enhancement).
-        transactionTemplate.executeWithoutResult(tx -> {
-            final UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            assertThat(reloaded.getBankCardEntity()).isNotNull();
-        });
+        // Bank card is reached through its owning side (UserEntity has no inverse card field).
+        final UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
+        assertThat(bankCardRepository.findByUserEntity_Id(reloaded.getId())).isPresent();
     }
 
     // 2) POST /cart/add via MockMvc; assert cart state via repo
@@ -231,7 +228,7 @@ public class OrderFlowIT {
         // Wrap DB assertions in a TX so the lazy CartEntity.cartItems collection can be initialized.
         transactionTemplate.executeWithoutResult(tx -> {
             final UserEntity reloaded = userRepository.findByKeycloakId(keycloakId).orElseThrow();
-            final CartEntity cart = reloaded.getCartEntity();
+            final CartEntity cart = cartRepository.findByUserEntity_Id(reloaded.getId()).orElse(null);
             assertThat(cart).isNotNull();
             assertThat(cart.getCartItems()).hasSize(1);
             assertThat(cart.getCartItems().getFirst().getQuantity()).isEqualTo(2);

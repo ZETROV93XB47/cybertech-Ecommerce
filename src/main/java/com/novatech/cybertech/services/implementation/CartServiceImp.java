@@ -8,6 +8,7 @@ import com.novatech.cybertech.dto.response.cart.CartResponseDto;
 import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.exceptions.*;
 import com.novatech.cybertech.mappers.entity.CartMapper;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.CartCacheHelper;
 import com.novatech.cybertech.services.core.CartService;
@@ -27,6 +28,7 @@ public class CartServiceImp implements CartService {
 
     private final CartMapper cartMapper;
     private final UserRepository userRepository;
+    private final CartRepository cartRepository;
     private final CartCacheHelper cartCacheHelper;
 
     /**
@@ -193,9 +195,9 @@ public class CartServiceImp implements CartService {
             // 4) Still nothing — we're genuinely the one rebuilding. Load from DB.
             final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
 
-            final CartResponseDto dto = user.getCartEntity() == null
-                    ? new CartResponseDto()
-                    : cartMapper.mapFromEntityToResponseDto(user.getCartEntity());
+            final CartResponseDto dto = cartRepository.findByUserEntity_Id(user.getId())
+                    .map(cartMapper::mapFromEntityToResponseDto)
+                    .orElseGet(CartResponseDto::new);
 
             // 5) Populate cache with jitter TTL
             log.info("Cart cache miss — rebuilt from DB ({} line(s)) and cached", lineCount(dto));

@@ -76,7 +76,7 @@ class CartWriteRecommendationSignalsTest {
     void setUp() {
         user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
         cart = CartEntityBuilder.aValidCartBuilder().userEntity(user).cartItems(new ArrayList<>()).build();
-        user.setCartEntity(cart);
+        when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
         when(cartRepository.findByUuid(cart.getUuid())).thenReturn(Optional.of(cart));
         when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(phone, watch));

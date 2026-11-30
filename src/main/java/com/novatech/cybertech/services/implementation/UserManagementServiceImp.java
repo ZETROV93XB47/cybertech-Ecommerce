@@ -9,6 +9,8 @@ import com.novatech.cybertech.entities.enums.Role;
 import com.novatech.cybertech.events.UserDeletedEvent;
 import com.novatech.cybertech.exceptions.UserNotFoundException;
 import com.novatech.cybertech.mappers.entity.UserMapper;
+import com.novatech.cybertech.repositories.BankCardRepository;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.KeycloakOutboxService;
 import com.novatech.cybertech.services.core.KeycloakUserManagementService;
@@ -32,6 +34,8 @@ public class UserManagementServiceImp implements UserManagementService {
 
     private final UserMapper userMapper;
     private final UserRepository userRepository;
+    private final CartRepository cartRepository;
+    private final BankCardRepository bankCardRepository;
     private final KeycloakUserManagementService keycloakUserManagementService;
     private final UserPersistenceService userPersistenceService;
     private final ApplicationEventPublisher eventPublisher;
@@ -182,6 +186,9 @@ public class UserManagementServiceImp implements UserManagementService {
      * transaction as the delete: either both commit or neither does. The event only carries the
      * row's uuid so the listener can reconcile it immediately (happy path); if the listener
      * fails or the process dies, the reconciliation job is the durable backstop.
+     *
+     * <p>The cart (with its items) and the bank card are deleted explicitly first: they reference
+     * the user through their own FK and {@code UserEntity} has no inverse field to cascade from.
      */
     @Override
     @Transactional
@@ -189,6 +196,8 @@ public class UserManagementServiceImp implements UserManagementService {
         final UserEntity user = userRepository.findByUuid(uuid).orElseThrow(() -> new UserNotFoundException("No user with the UUID: " + uuid + " found"));
         final String keycloakId = user.getKeycloakId();
 
+        cartRepository.findByUserEntity_Id(user.getId()).ifPresent(cartRepository::delete);
+        bankCardRepository.findByUserEntity_Id(user.getId()).ifPresent(bankCardRepository::delete);
         userRepository.deleteByUuid(uuid);
 
         // Co-commit a durable DELETE breadcrumb in THIS transaction, then trigger immediate reconcile.

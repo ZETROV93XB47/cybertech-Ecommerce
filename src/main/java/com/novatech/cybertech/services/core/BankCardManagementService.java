@@ -35,7 +35,7 @@ public interface BankCardManagementService {
 
     /**
      * Returns the authenticated user's bank card as a masked response DTO. The domain model
-     * enforces one card per user ({@code UserEntity.bankCardEntity} is a {@code @OneToOne}),
+     * enforces one card per user ({@code BankCardEntity.userEntity} is a {@code @OneToOne}),
      * so this simply resolves the caller's single card, if any.
      *
      * @param keycloakId the authenticated user's subject identifier.

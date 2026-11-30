@@ -36,6 +36,8 @@ import com.novatech.cybertech.fixtures.builders.ProductEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.repositories.CartRepository;
+import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
@@ -83,6 +85,10 @@ class OrderCreationTransactionalDelegateImpTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private BankCardRepository bankCardRepository;
+    @Mock
+    private CartRepository cartRepository;
+    @Mock
     private OrderRepository orderRepository;
     @Mock
     private StockService stockService;
@@ -108,7 +114,7 @@ class OrderCreationTransactionalDelegateImpTest {
     @BeforeEach
     void setUp() {
         delegate = new OrderCreationTransactionalDelegateImp(
-                userRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService, vatRateService);
+                userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService, vatRateService);
         keycloakId = "kc-" + UUID.randomUUID();
 
         lenient().when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))
@@ -124,8 +130,8 @@ class OrderCreationTransactionalDelegateImpTest {
     private UserEntity userWithCart(final ProductEntity product, final int quantity) {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder()
                 .productEntity(product)
                 .quantity(quantity)
@@ -134,29 +140,29 @@ class OrderCreationTransactionalDelegateImpTest {
                 .userEntity(user)
                 .cartItems(new ArrayList<>(List.of(item)))
                 .build();
-        user.setCartEntity(cart);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         return user;
     }
 
     private UserEntity userWithEmptyCart() {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final CartEntity cart = CartEntityBuilder.aValidCartBuilder()
                 .userEntity(user)
                 .cartItems(new ArrayList<>())
                 .build();
-        user.setCartEntity(cart);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         return user;
     }
 
     private UserEntity userNoCart() {
-        return UserEntityBuilder.aValidUserBuilder()
+        final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
-                .cartEntity(null)
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
+        return user;
     }
 
     @Test
@@ -173,7 +179,8 @@ class OrderCreationTransactionalDelegateImpTest {
     @Test
     @DisplayName("user with null cart throws CartIsEmptyException (409 CART_IS_EMPTY)")
     void cartMissing_throwsCartIsEmpty() {
-        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(userNoCart()));
+        final UserEntity user = userNoCart();
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId))
                 .isInstanceOf(CartIsEmptyException.class);
@@ -184,7 +191,8 @@ class OrderCreationTransactionalDelegateImpTest {
     @Test
     @DisplayName("user with empty cart throws CartIsEmptyException (409 CART_IS_EMPTY)")
     void cartEmpty_throwsCartIsEmpty() {
-        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(userWithEmptyCart()));
+        final UserEntity user = userWithEmptyCart();
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId))
                 .isInstanceOf(CartIsEmptyException.class);
@@ -197,7 +205,7 @@ class OrderCreationTransactionalDelegateImpTest {
     void noBankCard_throwsBankCardNotFound() {
         final ProductEntity product = ProductEntityBuilder.aValidProduct();
         final UserEntity user = userWithCart(product, 1);
-        user.setBankCardEntity(null);
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.empty());
         when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId))
@@ -234,7 +242,7 @@ class OrderCreationTransactionalDelegateImpTest {
                 .isInstanceOf(NotEnoughStockException.class);
 
         // Cart left intact: nothing was ordered, the customer keeps their items.
-        assertThat(user.getCartEntity().getCartItems()).hasSize(1);
+        assertThat(cartRepository.findByUserEntity_Id(user.getId()).orElseThrow().getCartItems()).hasSize(1);
     }
 
     @Test
@@ -247,7 +255,7 @@ class OrderCreationTransactionalDelegateImpTest {
 
         final OrderEntity result = delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
 
-        assertThat(user.getCartEntity().getCartItems()).isEmpty();
+        assertThat(cartRepository.findByUserEntity_Id(user.getId()).orElseThrow().getCartItems()).isEmpty();
         assertThat(result.getOrderItemEntities()).singleElement()
                 .satisfies(item -> {
                     assertThat(item.getProductEntity()).isEqualTo(product);
@@ -289,7 +297,8 @@ class OrderCreationTransactionalDelegateImpTest {
     @DisplayName("VAT: a category without a rate row is frozen at the default 20 %")
     void vatRateDefaultWhenCategoryHasNone() {
         final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("50.00")).build();
-        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(userWithCart(product, 1)));
+        final UserEntity user = userWithCart(product, 1);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
         when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         final OrderEntity result = delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
@@ -322,9 +331,9 @@ class OrderCreationTransactionalDelegateImpTest {
     void validatorReceivesBankCardValidationData() {
         final ProductEntity product = ProductEntityBuilder.aValidProduct();
         final UserEntity user = userWithCart(product, 1);
-        user.setBankCardEntity(BankCardEntityBuilder.aValidBankCardBuilder()
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCardBuilder()
                 .expiryDate("12/2035")
-                .build());
+                .build()));
         when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
         when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -471,6 +480,6 @@ class OrderCreationTransactionalDelegateImpTest {
                 .isInstanceOf(InsufficientLoyaltyPointsException.class);
         verify(orderRepository, never()).save(any());
         verifyNoInteractions(stockService);
-        assertThat(user.getCartEntity().getCartItems()).hasSize(1);
+        assertThat(cartRepository.findByUserEntity_Id(user.getId()).orElseThrow().getCartItems()).hasSize(1);
     }
 }

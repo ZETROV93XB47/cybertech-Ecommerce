@@ -56,6 +56,8 @@ import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.mappers.entity.OrderMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.repositories.CartRepository;
+import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.CartService;
 import com.novatech.cybertech.services.core.IdempotencyKeyServiceGenerator;
@@ -129,6 +131,8 @@ class OrderManagementServiceImpTest {
     @Mock StockService stockService;
     @Mock PaymentService paymentService;
     @Mock UserRepository userRepository;
+    @Mock BankCardRepository bankCardRepository;
+    @Mock CartRepository cartRepository;
     @Mock OrderRepository orderRepository;
     @Mock ProductRepository productRepository;
     @Mock OrderValidator orderValidator;
@@ -206,8 +210,8 @@ class OrderManagementServiceImpTest {
     private UserEntity userWithCart(final ProductEntity product, final int quantity) {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder()
                 .productEntity(product)
                 .quantity(quantity)
@@ -216,7 +220,7 @@ class OrderManagementServiceImpTest {
                 .userEntity(user)
                 .cartItems(new ArrayList<>(List.of(item)))
                 .build();
-        user.setCartEntity(cart);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         return user;
     }
 
@@ -225,8 +229,8 @@ class OrderManagementServiceImpTest {
     private OrderEntity placedOrder(final ProductEntity product, final int quantity, final Money total) {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final OrderItemEntity item = OrderItemEntityBuilder.aValidOrderItemBuilder()
                 .productEntity(product).quantity(quantity).build();
         return OrderEntityBuilder.aValidOrderBuilder()
@@ -461,8 +465,8 @@ class OrderManagementServiceImpTest {
                                           final List<PaymentEntity> attempts) {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                     .keycloakId(keycloakId)
-                    .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                     .build();
+            lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
             return OrderEntityBuilder.aValidOrderBuilder()
                     .userEntity(user)
                     .status(status)
@@ -877,8 +881,8 @@ class OrderManagementServiceImpTest {
             final UUID requestedProductUuid = UUID.randomUUID();
             final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                     .keycloakId(keycloakId)
-                    .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                     .build();
+            lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
             final OrderEntity order = OrderEntityBuilder.aValidOrderBuilder()
                     .userEntity(user)
                     .status(OrderStatus.AWAITING_PAYMENT)
@@ -957,7 +961,7 @@ class OrderManagementServiceImpTest {
                                                   final PaymentType lastType,
                                                   final BigDecimal totalAmount) {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
-            user.setBankCardEntity(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build());
+            lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build()));
             final ProductEntity product = ProductEntityBuilder.aValidProduct();
             final OrderItemEntity orderItem = OrderItemEntityBuilder.aValidOrderItemBuilder()
                     .productEntity(product).quantity(1).build();
@@ -1016,7 +1020,7 @@ class OrderManagementServiceImpTest {
         @DisplayName("no card: BANK_CARD_NOT_FOUND before any stock reservation or payment")
         void noCard_failsBeforeReservingStock() {
             final OrderEntity order = orderWithLastAttempt(OrderStatus.PAYMENT_FAILED, PaymentType.VISA, new BigDecimal("100.00"));
-            order.getUserEntity().setBankCardEntity(null);
+            lenient().when(bankCardRepository.findByUserEntity_Id(order.getUserEntity().getId())).thenReturn(Optional.empty());
             when(orderRepository.findByUuid(order.getUuid())).thenReturn(Optional.of(order));
 
             assertThatThrownBy(() -> service.retryPayment(order.getUuid(), jwt))
@@ -1077,7 +1081,7 @@ class OrderManagementServiceImpTest {
         @DisplayName("no previous payment attempt throws NoPreviousPaymentAttemptException")
         void noPreviousAttempt_throws() {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
-            user.setBankCardEntity(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build());
+            lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build()));
             final ProductEntity product = ProductEntityBuilder.aValidProduct();
             final OrderItemEntity item = OrderItemEntityBuilder.aValidOrderItemBuilder()
                     .productEntity(product).quantity(1).build();
@@ -1383,7 +1387,7 @@ class OrderManagementServiceImpTest {
         @DisplayName("retryPayment builds a unique key via the (String, List) overload — context contains 'retry' + monotonic attempt counter")
         void retryPayment_usesListOverloadWithRetryActionAndCounter() {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
-            user.setBankCardEntity(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build());
+            lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build()));
             final ProductEntity product = ProductEntityBuilder.aValidProduct();
             final OrderItemEntity item = OrderItemEntityBuilder.aValidOrderItemBuilder()
                     .productEntity(product).quantity(1).build();

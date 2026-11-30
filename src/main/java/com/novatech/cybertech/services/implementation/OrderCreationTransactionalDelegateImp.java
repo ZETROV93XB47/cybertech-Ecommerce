@@ -15,6 +15,8 @@ import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.valueObjects.Address;
 import com.novatech.cybertech.entities.valueObjects.DiscountTermsSnapshot;
 import com.novatech.cybertech.exceptions.UserNotFoundException;
+import com.novatech.cybertech.repositories.BankCardRepository;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
@@ -48,6 +50,8 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
     private static final String EMPTY_CART_MESSAGE = "Cannot place order: Cart is empty";
 
     private final UserRepository userRepository;
+    private final CartRepository cartRepository;
+    private final BankCardRepository bankCardRepository;
     private final OrderRepository orderRepository;
     private final StockService stockService;
     private final OrderValidator orderValidatorChain;
@@ -62,12 +66,12 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
 
         final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        final CartEntity cart = user.getCartEntity();
+        final CartEntity cart = cartRepository.findByUserEntity_Id(user.getId()).orElse(null);
         final List<CartItemEntity> cartItems = OrderPricingUtils.requireCartItems(cart, EMPTY_CART_MESSAGE);
 
         final Map<UUID, Integer> quantities = cartItems.stream().collect(Collectors.toMap(item -> item.getProductEntity().getUuid(), CartItemEntity::getQuantity));
 
-        OrderManagementServiceImp.validateUserBeforeProcessingPayment(orderValidatorChain, user);
+        OrderManagementServiceImp.validateUserBeforeProcessingPayment(orderValidatorChain, bankCardRepository, user);
 
         final UUID orderUuid = UuidCreator.getTimeOrderedEpoch();
 

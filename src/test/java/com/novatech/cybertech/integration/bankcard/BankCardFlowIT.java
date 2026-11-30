@@ -80,7 +80,6 @@ class BankCardFlowIT {
         userRepository.save(UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(keycloakId)
                 .email("card-it+" + UUID.randomUUID() + "@example.com")
-                .bankCardEntity(null)
                 .build());
     }
 

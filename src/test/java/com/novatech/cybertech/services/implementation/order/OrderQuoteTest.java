@@ -29,6 +29,8 @@ import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.mappers.entity.OrderMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.repositories.CartRepository;
+import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.CartService;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
@@ -90,6 +92,8 @@ class OrderQuoteTest {
     @Mock private StockService stockService;
     @Mock private PaymentService paymentService;
     @Mock private UserRepository userRepository;
+    @Mock private BankCardRepository bankCardRepository;
+    @Mock private CartRepository cartRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private ProductRepository productRepository;
     @Mock private OrderValidator orderValidatorChain;
@@ -121,14 +125,15 @@ class OrderQuoteTest {
                 new ShippingProviderStrategyFactory(Map.of(
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
-        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
+        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
-                userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
+                userRepository, cartRepository, bankCardRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
                 priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService, vatRateService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
-        user = UserEntityBuilder.aValidUserBuilder().keycloakId(KEYCLOAK_ID).bankCardEntity(BankCardEntityBuilder.aValidBankCard()).build();
+        user = UserEntityBuilder.aValidUserBuilder().keycloakId(KEYCLOAK_ID).build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         lenient().when(userRepository.findByKeycloakId(KEYCLOAK_ID)).thenReturn(Optional.of(user));
     }
 
@@ -136,7 +141,7 @@ class OrderQuoteTest {
         final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal(price)).build();
         final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity(quantity).build();
         final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user).cartItems(new ArrayList<>(List.of(item))).build();
-        user.setCartEntity(cart);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
     }
 
     private void blackFriday(final String minOrderAmount) {
@@ -255,7 +260,7 @@ class OrderQuoteTest {
     @Test
     @DisplayName("empty cart -> CartIsEmptyException (409 CART_IS_EMPTY), like placing the order")
     void emptyCart_throwsCartIsEmpty() {
-        user.setCartEntity(CartEntityBuilder.aValidCartBuilder().userEntity(user).cartItems(new ArrayList<>()).build());
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(CartEntityBuilder.aValidCartBuilder().userEntity(user).cartItems(new ArrayList<>()).build()));
 
         assertThatThrownBy(() -> service.quote(quoteRequest(NO_DISCOUNT_KEY, ShippingType.STANDARD), jwt))
                 .isInstanceOf(CartIsEmptyException.class);
@@ -266,7 +271,7 @@ class OrderQuoteTest {
     @Test
     @DisplayName("no cart at all -> CartIsEmptyException too")
     void noCart_throwsCartIsEmpty() {
-        user.setCartEntity(null);
+        lenient().when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.quote(quoteRequest(NO_DISCOUNT_KEY, ShippingType.STANDARD), jwt))
                 .isInstanceOf(CartIsEmptyException.class);

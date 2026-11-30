@@ -110,7 +110,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("single product into empty cart -> creates cart, adds item, saves")
         void singleProduct_intoEmptyCart_saves() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(10).reservedStock(0).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final CartCreateRequestDto req = requestFor(product.getUuid(), 2);
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
@@ -133,7 +133,7 @@ class CartWriteTransactionalDelegateTest {
         void multipleProducts_addsAllItems() {
             final ProductEntity p1 = ProductEntityBuilder.aValidProductBuilder().stock(10).build();
             final ProductEntity p2 = ProductEntityBuilder.aValidProductBuilder().stock(5).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final CartCreateRequestDto req = requestFor(List.of(
                     CartItemAddRequestDto.builder().productUuid(p1.getUuid()).quantity(1).build(),
                     CartItemAddRequestDto.builder().productUuid(p2.getUuid()).quantity(3).build()));
@@ -154,7 +154,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("same product twice in one request -> quantities summed into one line (no 500)")
         void sameProductTwiceInRequest_quantitiesSummed() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(10).reservedStock(0).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final CartCreateRequestDto req = requestFor(List.of(
                     CartItemAddRequestDto.builder().productUuid(product.getUuid()).quantity(1).build(),
                     CartItemAddRequestDto.builder().productUuid(product.getUuid()).quantity(2).build()));
@@ -182,7 +182,7 @@ class CartWriteTransactionalDelegateTest {
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder()
                     .userEntity(user)
                     .cartItems(new ArrayList<>(List.of(existing))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
@@ -199,7 +199,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("product missing in repo lookup -> ProductNotFoundException, no save")
         void productMissing_throws() {
             final UUID missingUuid = UUID.randomUUID();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of());
 
@@ -225,7 +225,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("cart missing on user -> creates new cart linked to user")
         void cartMissing_createsNewCart() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(10).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
             when(cartRepository.save(any(CartEntity.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -243,7 +243,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("not enough stock -> NotEnoughStockException, no save")
         void notEnoughStock_throws() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(2).reservedStock(0).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
 
@@ -257,7 +257,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("not enough stock considers reservedStock + new quantity vs total stock")
         void notEnoughStock_considersReservedStock() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(10).reservedStock(8).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
 
@@ -274,7 +274,7 @@ class CartWriteTransactionalDelegateTest {
         @DisplayName("not enough stock reports available = 0 when reservedStock exceeds stock")
         void notEnoughStock_availableFlooredAtZero() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().stock(2).reservedStock(5).build();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
 
@@ -293,7 +293,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity existing = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity(2).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(existing))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(productRepository.findAllByUuidIn(anyCollection())).thenReturn(List.of(product));
@@ -321,7 +321,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             final CartResponseDto resp = stubMappedResponse();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
@@ -342,7 +342,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity sole = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(sole))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -360,7 +360,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(inCartProduct).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
@@ -372,7 +372,7 @@ class CartWriteTransactionalDelegateTest {
         @Test
         @DisplayName("user has no cart -> CannotRemoveItemFromEmptyCartException")
         void noCart_throws() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> delegate.removeItemWithinTransaction(UUID.randomUUID(), keycloakId))
@@ -405,7 +405,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity(5).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -425,7 +425,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity(2).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -444,7 +444,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).quantity(3).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -461,7 +461,7 @@ class CartWriteTransactionalDelegateTest {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>()).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> delegate.decreaseQuantityWithinTransaction(removeReq(UUID.randomUUID(), 1), keycloakId))
@@ -471,7 +471,7 @@ class CartWriteTransactionalDelegateTest {
         @Test
         @DisplayName("user has no cart -> CartIsEmptyException")
         void noCart_throws() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> delegate.decreaseQuantityWithinTransaction(removeReq(UUID.randomUUID(), 1), keycloakId))
@@ -486,7 +486,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(inCart).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
@@ -508,7 +508,7 @@ class CartWriteTransactionalDelegateTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -527,7 +527,7 @@ class CartWriteTransactionalDelegateTest {
             final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>()).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(cartRepository.save(cart)).thenReturn(cart);
@@ -540,7 +540,7 @@ class CartWriteTransactionalDelegateTest {
         @Test
         @DisplayName("user with null cart: returns null, no save")
         void nullCart_returnsNullNoSave() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             final CartResponseDto result = delegate.clearCartWithinTransaction(keycloakId, true);

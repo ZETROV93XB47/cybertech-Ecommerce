@@ -4,13 +4,19 @@ import com.novatech.cybertech.dto.request.user.UserCreateRequestDto;
 import com.novatech.cybertech.dto.request.user.UserSelfUpdateRequestDto;
 import com.novatech.cybertech.dto.request.user.UserUpdateRequestDto;
 import com.novatech.cybertech.dto.response.user.UserResponseDto;
+import com.novatech.cybertech.entities.BankCardEntity;
+import com.novatech.cybertech.entities.CartEntity;
 import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.entities.enums.Role;
 import com.novatech.cybertech.events.UserDeletedEvent;
 import com.novatech.cybertech.exceptions.UserNotFoundException;
+import com.novatech.cybertech.fixtures.builders.BankCardEntityBuilder;
+import com.novatech.cybertech.fixtures.builders.CartEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.fixtures.dto.UserDtoFixtures;
 import com.novatech.cybertech.mappers.entity.UserMapper;
+import com.novatech.cybertech.repositories.BankCardRepository;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.KeycloakOutboxService;
 import com.novatech.cybertech.services.core.KeycloakUserManagementService;
@@ -60,6 +66,8 @@ class UserManagementServiceImpTest {
 
     @Mock UserMapper userMapper;
     @Mock UserRepository userRepository;
+    @Mock CartRepository cartRepository;
+    @Mock BankCardRepository bankCardRepository;
     @Mock KeycloakUserManagementService keycloakUserManagementService;
     @Mock UserPersistenceService userPersistenceService;
     @Mock ApplicationEventPublisher eventPublisher;
@@ -550,6 +558,42 @@ class UserManagementServiceImpTest {
 
             verifyNoInteractions(keycloakUserManagementService);
             verifyNoInteractions(eventPublisher);
+            verifyNoInteractions(cartRepository, bankCardRepository);
+        }
+
+        @Test
+        @DisplayName("deleteByUUID — the user's cart and bank card are deleted explicitly BEFORE the user (no inverse cascade)")
+        void deleteByUUID_deletesCartAndCardBeforeUser() {
+            UUID id = UUID.randomUUID();
+            UserEntity user = UserEntityBuilder.aValidUserBuilder().id(42L).uuid(id).keycloakId("kc-d").build();
+            CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user).build();
+            BankCardEntity card = BankCardEntityBuilder.aValidBankCardBuilder().userEntity(user).build();
+            when(userRepository.findByUuid(id)).thenReturn(Optional.of(user));
+            when(cartRepository.findByUserEntity_Id(42L)).thenReturn(Optional.of(cart));
+            when(bankCardRepository.findByUserEntity_Id(42L)).thenReturn(Optional.of(card));
+
+            service.deleteByUUID(id, "kc-admin");
+
+            InOrder order = inOrder(cartRepository, bankCardRepository, userRepository);
+            order.verify(cartRepository).delete(cart);
+            order.verify(bankCardRepository).delete(card);
+            order.verify(userRepository).deleteByUuid(id);
+        }
+
+        @Test
+        @DisplayName("deleteByUUID — a user without cart nor card: nothing extra deleted, the user still is")
+        void deleteByUUID_noCartNoCard_onlyDeletesUser() {
+            UUID id = UUID.randomUUID();
+            UserEntity user = UserEntityBuilder.aValidUserBuilder().id(43L).uuid(id).keycloakId("kc-d").build();
+            when(userRepository.findByUuid(id)).thenReturn(Optional.of(user));
+            when(cartRepository.findByUserEntity_Id(43L)).thenReturn(Optional.empty());
+            when(bankCardRepository.findByUserEntity_Id(43L)).thenReturn(Optional.empty());
+
+            service.deleteByUUID(id, "kc-admin");
+
+            verify(cartRepository, never()).delete(any(CartEntity.class));
+            verify(bankCardRepository, never()).delete(any(BankCardEntity.class));
+            verify(userRepository).deleteByUuid(id);
         }
 
     }

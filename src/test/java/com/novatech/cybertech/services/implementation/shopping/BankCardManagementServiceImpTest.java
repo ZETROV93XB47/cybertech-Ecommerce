@@ -98,7 +98,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("happy path: user with no card -> entity built/saved/mapped")
         void happy_savesAndReturnsDto() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final BankCardEntity mapped = BankCardEntityBuilder.aValidBankCard();
             final BankCardEntity saved = BankCardEntityBuilder.aValidBankCard();
             final BankCardResponseDto responseDto = new BankCardResponseDto();
@@ -133,7 +133,8 @@ class BankCardManagementServiceImpTest {
         @DisplayName("one-card-per-user enforcement: 2nd card -> BankCardAlreadyExistsException (409)")
         void userAlreadyHasCard_throwsAlreadyExists() {
             final BankCardEntity existing = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(existing).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(existing));
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.addBankCard(keycloakId, creationDto("12/2030")))
@@ -151,7 +152,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("expired card should throw BankCardExpiredException before save")
         void expiredCard_shouldThrow() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.addBankCard(keycloakId, creationDto("01/2000")))
@@ -165,7 +166,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("malformed expiry -> IllegalArgumentException before save")
         void malformedExpiry_throws() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.addBankCard(keycloakId, creationDto("not-a-date")))
@@ -186,7 +187,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("saved entity is encrypted + masked (last4 + encryptedNumber)")
         void cardNumberShouldBeMaskedAndEncrypted() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final BankCardCreationRequestDto dto = creationDto("12/2030");
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
             when(bankCardMapper.mapFromCreationRequestToEntity(any(BankCardCreationRequestDto.class)))
@@ -247,10 +248,11 @@ class BankCardManagementServiceImpTest {
     class ReplaceBankCard {
 
         @Test
-        @DisplayName("happy: old card unlinked + deleted and flushed BEFORE the new one is saved")
+        @DisplayName("happy: old card deleted and flushed BEFORE the new one is saved")
         void happy_replacesInOrder() {
             final BankCardEntity oldCard = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(oldCard).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(oldCard));
             final BankCardEntity mapped = BankCardEntityBuilder.aValidBankCard();
             final BankCardEntity saved = BankCardEntityBuilder.aValidBankCard();
             final BankCardResponseDto responseDto = new BankCardResponseDto();
@@ -265,7 +267,6 @@ class BankCardManagementServiceImpTest {
             final BankCardResponseDto result = service.replaceBankCard(keycloakId, dto);
 
             assertThat(result).isSameAs(responseDto);
-            assertThat(user.getBankCardEntity()).isSameAs(saved);
             assertThat(mapped.getLastFourDigits()).isEqualTo("4242");
             final org.mockito.InOrder order = org.mockito.Mockito.inOrder(bankCardRepository);
             order.verify(bankCardRepository).delete(oldCard);
@@ -276,7 +277,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("no current card: behaves like add, nothing deleted")
         void noCurrentCard_adds() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             final BankCardEntity mapped = BankCardEntityBuilder.aValidBankCard();
             final BankCardCreationRequestDto dto = creationDto("12/2030");
 
@@ -295,13 +296,14 @@ class BankCardManagementServiceImpTest {
         @DisplayName("expired new card: BankCardExpiredException and the current card is untouched")
         void expiredNewCard_keepsOldCard() {
             final BankCardEntity oldCard = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(oldCard).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.replaceBankCard(keycloakId, creationDto("01/2020")))
                     .isInstanceOf(BankCardExpiredException.class);
 
-            assertThat(user.getBankCardEntity()).isSameAs(oldCard);
+            // Validation runs before the current card is even looked up.
+            verify(bankCardRepository, never()).findByUserEntity_Id(any());
             verify(bankCardRepository, never()).delete(any(BankCardEntity.class));
             verify(bankCardRepository, never()).save(any());
         }
@@ -313,15 +315,15 @@ class BankCardManagementServiceImpTest {
     class DeleteBankCard {
 
         @Test
-        @DisplayName("happy: card unlinked from the user (else the cascade re-persists it) then deleted")
+        @DisplayName("happy: the card resolved through the repository is deleted")
         void happy_deletes() {
             final BankCardEntity card = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(card).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(card));
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             service.deleteBankCard(keycloakId);
 
-            assertThat(user.getBankCardEntity()).isNull();
             verify(bankCardRepository).delete(card);
         }
 
@@ -337,7 +339,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("user has no card -> BankCardNotFoundException")
         void noCard_throws() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.deleteBankCard(keycloakId))
@@ -354,7 +356,8 @@ class BankCardManagementServiceImpTest {
         @DisplayName("happy: mapper applies dto, repo saves, mapper maps response")
         void happy_updates() {
             final BankCardEntity card = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(card).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(card));
             final BankCardUpdateRequestDto dto = updateDto();
             final BankCardResponseDto resp = new BankCardResponseDto();
 
@@ -378,7 +381,8 @@ class BankCardManagementServiceImpTest {
         @DisplayName("write-once PAN: updateBankCard never touches the encryption service")
         void updateBankCard_neverReEncryptsPan() {
             final BankCardEntity card = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(card).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(card));
             final BankCardUpdateRequestDto dto = updateDto();
 
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
@@ -394,7 +398,8 @@ class BankCardManagementServiceImpTest {
         @DisplayName("updateBankCard rejects a past expiry with BankCardExpiredException before save")
         void updateBankCard_expiredCard_throws() {
             final BankCardEntity card = BankCardEntityBuilder.aValidBankCard();
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(card).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
+            when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(card));
             final BankCardUpdateRequestDto dto = BankCardUpdateRequestDto.builder()
                     .cardHolderName("Jane Doe")
                     .expiryDate("01/2000") // expired
@@ -421,7 +426,7 @@ class BankCardManagementServiceImpTest {
         @Test
         @DisplayName("user has no card -> BankCardNotFoundException")
         void noCard_throws() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).bankCardEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
 
             assertThatThrownBy(() -> service.updateBankCard(keycloakId, updateDto()))
@@ -493,12 +498,10 @@ class BankCardManagementServiceImpTest {
                     .uuid(uuid)
                     .userEntity(owner)
                     .build();
-            owner.setBankCardEntity(card);
             when(bankCardRepository.findByUuid(uuid)).thenReturn(Optional.of(card));
 
             service.deleteByUUID(uuid, keycloakId);
 
-            assertThat(owner.getBankCardEntity()).isNull();
             verify(bankCardRepository).delete(card);
         }
 

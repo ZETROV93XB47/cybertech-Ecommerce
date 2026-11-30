@@ -20,6 +20,7 @@ import com.novatech.cybertech.fixtures.builders.CartItemEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.ProductEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.mappers.entity.CartMapper;
+import com.novatech.cybertech.repositories.CartRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.CartCacheHelper;
 import com.novatech.cybertech.services.core.CartWriteTransactionalDelegate;
@@ -75,6 +76,7 @@ class CartServiceImpTest {
 
     @Mock CartMapper cartMapper;
     @Mock UserRepository userRepository;
+    @Mock CartRepository cartRepository;
     @Mock CartCacheHelper cartCacheHelper;
     @Mock CartWriteTransactionalDelegate cartWriteTransactionalDelegate;
 
@@ -110,7 +112,7 @@ class CartServiceImpTest {
     }
 
     private UserEntity userWithCart(UserEntity user, CartEntity cart) {
-        user.setCartEntity(cart);
+        when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
         return user;
     }
 
@@ -203,7 +205,7 @@ class CartServiceImpTest {
             final CartItemEntity item = CartItemEntityBuilder.aValidCartItemBuilder().productEntity(product).build();
             final CartEntity cart = CartEntityBuilder.aValidCartBuilder().userEntity(user)
                     .cartItems(new ArrayList<>(List.of(item))).build();
-            user.setCartEntity(cart);
+            when(cartRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.ofNullable(cart));
 
             final CartResponseDto mapped = stubMappedResponse();
             // Both the initial probe AND the post-lock double-check miss.
@@ -244,7 +246,7 @@ class CartServiceImpTest {
         @Test
         @DisplayName("cache miss + user has no cart -> empty CartResponseDto returned and cached")
         void cacheMiss_noCartOnUser_returnsEmpty() {
-            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).cartEntity(null).build();
+            final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build();
             when(cartCacheHelper.getRaw(keycloakId)).thenReturn(null);
             when(cartCacheHelper.acquireLockBlocking(eq(keycloakId), anyLong())).thenReturn(true);
             when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));

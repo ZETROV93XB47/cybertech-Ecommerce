@@ -38,6 +38,8 @@ import com.novatech.cybertech.fixtures.dto.OrderDtoFixtures;
 import com.novatech.cybertech.mappers.entity.OrderMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ProductRepository;
+import com.novatech.cybertech.repositories.CartRepository;
+import com.novatech.cybertech.repositories.BankCardRepository;
 import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.CartService;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
@@ -108,6 +110,8 @@ class OrderUpdateKeepsDiscountTest {
     @Mock private StockService stockService;
     @Mock private PaymentService paymentService;
     @Mock private UserRepository userRepository;
+    @Mock private BankCardRepository bankCardRepository;
+    @Mock private CartRepository cartRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private ProductRepository productRepository;
     @Mock private OrderValidator orderValidatorChain;
@@ -140,7 +144,7 @@ class OrderUpdateKeepsDiscountTest {
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
-                userRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
+                userRepository, cartRepository, bankCardRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
                 priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService, vatRateService);
 
         jwt = mock(Jwt.class);
@@ -165,8 +169,8 @@ class OrderUpdateKeepsDiscountTest {
     private OrderEntity paidBlackFridayOrder(final boolean snapshot) {
         final UserEntity user = UserEntityBuilder.aValidUserBuilder()
                 .keycloakId(KEYCLOAK_ID)
-                .bankCardEntity(BankCardEntityBuilder.aValidBankCard())
                 .build();
+        lenient().when(bankCardRepository.findByUserEntity_Id(user.getId())).thenReturn(Optional.of(BankCardEntityBuilder.aValidBankCard()));
         final OrderItemEntity item = OrderItemEntityBuilder.aValidOrderItemBuilder()
                 .productEntity(product).quantity(2).unitPrice(product.getPrice()).subtotal(new BigDecimal("200.00")).build();
         final PaymentEntity payment = PaymentEntityBuilder.aValidPaymentBuilder()
