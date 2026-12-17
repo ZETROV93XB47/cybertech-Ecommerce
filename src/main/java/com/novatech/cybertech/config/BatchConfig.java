@@ -22,6 +22,7 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.RECOMMENDAT
 import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_POINTS_EXPIRATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.PAYMENT_OUTBOX_RECOVERY_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.STOCK_ALERT_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.STORE_CREDIT_EXPIRATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REDELIVER_FAILED_NOTIFICATIONS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.REPORT_FAILED_PAYMENT_AND_CANCELLED_ORDERS_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURNS_UPDATE_JOB;
@@ -46,6 +47,7 @@ public class BatchConfig {
     private static final String RETRY_RETURN_REFUNDS_TASKLET = "RetryReturnRefundsTasklet";
     private static final String PAYMENT_OUTBOX_RECOVERY_TASKLET = "PaymentOutboxRecoveryTasklet";
     private static final String INVOICE_PDF_RECOVERY_TASKLET = "InvoicePdfRecoveryTasklet";
+    private static final String STORE_CREDIT_EXPIRATION_TASKLET = "StoreCreditExpirationTasklet";
 
     private final JobRepository jobRepository;
     private final PlatformTransactionManager platformTransactionManager;
@@ -67,6 +69,7 @@ public class BatchConfig {
     private final RetryReturnRefundsTasklet retryReturnRefundsTasklet;
     private final PaymentOutboxRecoveryTasklet paymentOutboxRecoveryTasklet;
     private final InvoicePdfRecoveryTasklet invoicePdfRecoveryTasklet;
+    private final StoreCreditExpirationTasklet storeCreditExpirationTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
     private int schedulerPoolSize;
@@ -208,6 +211,21 @@ public class BatchConfig {
     public Step loyaltyPointsExpirationStep() {
         return new StepBuilder(LOYALTY_POINTS_EXPIRATION_TASKLET, jobRepository)
                 .tasklet(loyaltyPointsExpirationTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(STORE_CREDIT_EXPIRATION_JOB)
+    public Job storeCreditExpirationJob() {
+        return new JobBuilder(STORE_CREDIT_EXPIRATION_JOB, jobRepository)
+                .start(storeCreditExpirationStep())
+                .build();
+    }
+
+    @Bean(STORE_CREDIT_EXPIRATION_TASKLET)
+    public Step storeCreditExpirationStep() {
+        return new StepBuilder(STORE_CREDIT_EXPIRATION_TASKLET, jobRepository)
+                .tasklet(storeCreditExpirationTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

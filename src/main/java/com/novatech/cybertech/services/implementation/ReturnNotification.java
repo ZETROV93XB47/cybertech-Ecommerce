@@ -25,6 +25,7 @@ public abstract class ReturnNotification extends AbstractNotification {
     private static final String REFUSAL_REASON_KEY = "refusalReason";
     private static final String REFUND_AMOUNT_KEY = "refundAmount";
     private static final String CREDIT_NOTE_NUMBER_KEY = "creditNoteNumber";
+    private static final String STORE_CREDIT_KEY = "storeCredit";
 
     /** The template (and subject) of this return notification. */
     protected abstract EmailTemplateType templateType();
@@ -43,6 +44,7 @@ public abstract class ReturnNotification extends AbstractNotification {
         variables.put(REFUSAL_REASON_KEY, payload.getRefusalReason());
         variables.put(REFUND_AMOUNT_KEY, payload.getRefundAmount());
         variables.put(CREDIT_NOTE_NUMBER_KEY, payload.getCreditNoteNumber());
+        variables.put(STORE_CREDIT_KEY, payload.isStoreCredit());
         context.setTemplateVariables(NotificationVatUtils.withVat(variables, payload.getTotalExclTax(), payload.getTotalVat(),
                 payload.getVatBreakdown()));
     }

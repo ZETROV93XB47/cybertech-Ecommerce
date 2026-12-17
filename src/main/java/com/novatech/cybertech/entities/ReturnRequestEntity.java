@@ -1,5 +1,6 @@
 package com.novatech.cybertech.entities;
 
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.enums.ReturnReason;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
@@ -151,6 +152,15 @@ public class ReturnRequestEntity extends BaseEntity<Long> {
 
     @Column(name = "creditNoteNumber", length = 32)
     private String creditNoteNumber;
+
+    /**
+     * How the refund is paid, chosen with the request. Null only on returns requested before
+     * store credit existed, read as {@link RefundMethod#CARD} ({@code ReturnRefundUtils#isStoreCredit}).
+     */
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refundMethod", length = 20)
+    private RefundMethod refundMethod = RefundMethod.CARD;
 
     @Builder.Default
     @OneToMany(mappedBy = "returnRequest", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

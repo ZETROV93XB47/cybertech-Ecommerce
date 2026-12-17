@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.dto.data.ReturnEventDto;
 import com.novatech.cybertech.entities.enums.ReturnInspectionDecision;
 import com.novatech.cybertech.events.ReturnApprovedEvent;
@@ -190,6 +191,23 @@ class ReturnRequestServiceImpTest {
             service.requestReturn(user.getKeycloakId(), request(ReturnReason.DEFECTIVE, "   ", item(mouse, 1)));
 
             assertThat(captureSaved().getComment()).isNull();
+        }
+
+        @Test
+        @DisplayName("refund method: CARD when absent, STORE_CREDIT when chosen")
+        void refundMethod() {
+            service.requestReturn(user.getKeycloakId(), request(ReturnReason.DEFECTIVE, null, item(mouse, 1)));
+            assertThat(captureSaved().getRefundMethod()).isEqualTo(RefundMethod.CARD);
+        }
+
+        @Test
+        @DisplayName("refund method STORE_CREDIT is kept and returned")
+        void storeCreditIsKept() {
+            final ReturnRequestResponseDto response = service.requestReturn(user.getKeycloakId(),
+                    request(ReturnReason.WITHDRAWAL, null, item(mouse, 1)).toBuilder().refundMethod(RefundMethod.STORE_CREDIT).build());
+
+            assertThat(captureSaved().getRefundMethod()).isEqualTo(RefundMethod.STORE_CREDIT);
+            assertThat(response.getRefundMethod()).isEqualTo(RefundMethod.STORE_CREDIT);
         }
 
         @Test

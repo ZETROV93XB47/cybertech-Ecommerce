@@ -1,5 +1,6 @@
 package com.novatech.cybertech.dto.response.returns;
 
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.dto.response.order.VatBreakdownDto;
 import com.novatech.cybertech.entities.enums.ReturnReason;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
@@ -67,4 +68,6 @@ public class ReturnRequestResponseDto {
     private UUID creditNoteUuid;
     @Schema(description = "Number of the credit note; null before ACCEPTED", example = "AV-2026-000001", nullable = true)
     private String creditNoteNumber;
+    @Schema(description = "How the refund is paid: CARD (Stripe, REFUNDED once Stripe confirms) or STORE_CREDIT (credited and REFUNDED at the acceptance)")
+    private RefundMethod refundMethod;
 }

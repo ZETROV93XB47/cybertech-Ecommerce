@@ -1,5 +1,6 @@
 package com.novatech.cybertech.utils;
 
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.dto.data.ReturnEventDto;
 import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -99,5 +100,31 @@ class ReturnRefundUtilsTest {
     private static PaymentEntity refund(final String key, final String amount, final PaymentAttemptStatus status) {
         return PaymentEntityBuilder.aValidPaymentBuilder().transactionType(TransactionType.REFUND).idempotencyKey(key)
                 .amount(new Money(new BigDecimal(amount), CurrencyCode.EUR)).status(status).build();
+    }
+
+    @Test
+    void refundMethod_nullBeforeStoreCreditExisted_isCard() {
+        final ReturnRequestEntity old = ReturnRequestEntity.builder().refundMethod(null).build();
+        final ReturnRequestEntity storeCredit = ReturnRequestEntity.builder().refundMethod(RefundMethod.STORE_CREDIT).build();
+
+        assertThat(ReturnRefundUtils.refundMethodOf(old)).isEqualTo(RefundMethod.CARD);
+        assertThat(ReturnRefundUtils.isStoreCredit(old)).isFalse();
+        assertThat(ReturnRefundUtils.isStoreCredit(storeCredit)).isTrue();
+        assertThat(ReturnRefundUtils.isStoreCredit(ReturnRequestEntity.builder().build())).isFalse();
+    }
+
+    @Test
+    void markRefunded_setsTheStatusAndAddsTheRefundToTheOrder() {
+        final OrderEntity order = OrderEntity.builder().returnedAmount(new BigDecimal("100.00")).build();
+        final ReturnRequestEntity returnRequest = ReturnRequestEntity.builder().status(ReturnStatus.ACCEPTED)
+                .refundAmount(new BigDecimal("19.90")).build();
+        final java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        ReturnRefundUtils.markRefunded(order, returnRequest, now);
+        ReturnRefundUtils.markRefunded(OrderEntity.builder().build(), ReturnRequestEntity.builder().build(), now);
+
+        assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(returnRequest.getRefundedAt()).isEqualTo(now);
+        assertThat(order.getReturnedAmount()).isEqualByComparingTo("119.90");
     }
 }

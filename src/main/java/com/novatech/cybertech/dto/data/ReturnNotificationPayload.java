@@ -38,4 +38,6 @@ public class ReturnNotificationPayload implements NotificationPayload {
     private List<VatBreakdownLine> vatBreakdown;
     /** Credit note issued at the acceptance; null before it. */
     private String creditNoteNumber;
+    /** STORE_CREDIT: the refund went to the customer's store credit (false in payloads written before it existed). */
+    private boolean storeCredit;
 }

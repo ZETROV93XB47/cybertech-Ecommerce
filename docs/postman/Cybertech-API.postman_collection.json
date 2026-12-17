@@ -2771,7 +2771,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"orderUuid\": \"99999999-aaaa-bbbb-cccc-dddddddddddd\",\n  \"items\": [\n    {\n      \"orderItemUuid\": \"88888888-aaaa-bbbb-cccc-dddddddddddd\",\n      \"quantity\": 1\n    }\n  ],\n  \"reason\": \"WITHDRAWAL\",\n  \"comment\": \"Ne correspond pas à mes attentes\"\n}"
+              "raw": "{\n  \"orderUuid\": \"99999999-aaaa-bbbb-cccc-dddddddddddd\",\n  \"items\": [\n    {\n      \"orderItemUuid\": \"88888888-aaaa-bbbb-cccc-dddddddddddd\",\n      \"quantity\": 1\n    }\n  ],\n  \"reason\": \"WITHDRAWAL\",\n  \"comment\": \"Ne correspond pas à mes attentes\",\n  \"refundMethod\": \"CARD\"\n}"
             },
             "description": "Sends back some units of one of the caller's DELIVERED orders. `items[].orderItemUuid` is `orderItems[].orderItemUuid` of `Order > Get order by UUID`; the same line twice is summed. Per line, at most the ordered quantity minus the units already in the order's other returns (rejected ones excepted). Reasons: WITHDRAWAL (approved at once, with a return tracking number of the order's carrier), DEFECTIVE, WRONG_ITEM, DAMAGED_IN_TRANSIT (REQUESTED until an admin decides).\n\n- Roles: USER (own orders) or ADMIN\n- Success: 201 with `ReturnRequestResponseDto` (REQUESTED, or APPROVED for WITHDRAWAL); `return_uuid` is saved.\n- Errors: 400 INVALID_REQUEST (missing order / items / reason, quantity <= 0, comment > 1000 chars), 400 RETURN_ITEM_NOT_IN_ORDER, 403 ORDER_DOESNT_BELONGS_TO_USER, 404 ORDER_NOT_FOUND, 409 ORDER_NOT_RETURNABLE (not delivered), 409 RETURN_WINDOW_EXPIRED (> 14 days), 409 RETURN_QUANTITY_EXCEEDED."
           },
@@ -3406,6 +3406,104 @@
                 "exec": [
                   "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
                   "pm.test(\"PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Store credit",
+      "description": "Store credit (TVA 2/2, lot C1). A return requested with `refundMethod: STORE_CREDIT` is credited to the customer's store credit when accepted (inspection) and becomes REFUNDED at once, without a Stripe refund. Each credit is valid 12 months (STORE_CREDIT_EXPIRATION_JOB expires the rest daily). Spending the store credit on an order comes with lot C2. Full rules: `docs/store-credit.md`.",
+      "item": [
+        {
+          "name": "My store credit",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/store-credit/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "store-credit",
+                "me"
+              ]
+            },
+            "description": "Balance (VAT incl.), amount expiring first and when; zeros / null without store credit.\n\n- Roles: USER, ADMIN"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has a balance\", () => pm.expect(pm.response.json()).to.have.property(\"balance\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "My store credit history (paged)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/store-credit/me/history?page=0&size=20&sort=occurredAt,desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "store-credit",
+                "me",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sort",
+                  "value": "occurredAt,desc"
+                }
+              ]
+            },
+            "description": "Movements as a PagedModel (`{content, page}`): CREDIT (a return, with remainingAmount and expiresAt), EXPIRE.\n\n- Roles: USER, ADMIN\n- Defaults: page=0, size=20, sort=occurredAt,desc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));"
                 ]
               }
             }

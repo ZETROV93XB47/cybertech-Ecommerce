@@ -18,6 +18,7 @@ public interface ReturnRequestMapper {
     @Mapping(target = "statusLabel", source = "status.label")
     @Mapping(target = "reasonLabel", source = "reason.label")
     @Mapping(target = "trackingNumber", source = "returnTrackingNumber")
+    @Mapping(target = "refundMethod", expression = "java(com.novatech.cybertech.utils.ReturnRefundUtils.refundMethodOf(entity))")
     @Mapping(target = "vatBreakdown", expression = "java(mapVatBreakdown(entity.getVatBreakdown()))")
     ReturnRequestResponseDto toResponseDto(ReturnRequestEntity entity);
 

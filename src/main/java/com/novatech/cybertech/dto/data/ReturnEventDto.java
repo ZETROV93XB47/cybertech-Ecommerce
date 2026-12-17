@@ -34,4 +34,6 @@ public class ReturnEventDto {
     private List<VatBreakdownLine> vatBreakdown;
     /** Credit note issued at the acceptance; null before it. */
     private String creditNoteNumber;
+    /** STORE_CREDIT: the refund went to the customer's store credit. */
+    private boolean storeCredit;
 }

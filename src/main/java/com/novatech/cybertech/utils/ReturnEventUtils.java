@@ -32,6 +32,7 @@ public final class ReturnEventUtils {
                 .totalVat(sumOrNull(returnRequest.getVatBreakdown(), VatBreakdownLine::vatAmount))
                 .vatBreakdown(returnRequest.getVatBreakdown())
                 .creditNoteNumber(returnRequest.getCreditNoteNumber())
+                .storeCredit(ReturnRefundUtils.isStoreCredit(returnRequest))
                 .userContactDto(returnRequest.getUser() != null ? UserContactUtils.toUserContact(returnRequest.getUser()) : null)
                 .build();
     }
@@ -50,6 +51,7 @@ public final class ReturnEventUtils {
                 .totalVat(event.getTotalVat())
                 .vatBreakdown(event.getVatBreakdown())
                 .creditNoteNumber(event.getCreditNoteNumber())
+                .storeCredit(event.isStoreCredit())
                 .build();
     }
 

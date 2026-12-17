@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.entities.enums.RefundMethod;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -78,6 +81,7 @@ class ReturnSettlementTransactionalDelegateImpTest {
     @Mock private StockService stockService;
     @Mock private LoyaltyService loyaltyService;
     @Mock private CreditNoteService creditNoteService;
+    @Mock private StoreCreditService storeCreditService;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
@@ -135,6 +139,58 @@ class ReturnSettlementTransactionalDelegateImpTest {
             assertThat(line.quantity()).isEqualTo(1);
             assertThat(line.amountInclTax()).isEqualByComparingTo("500.00");
         });
+        // Card refund (default): REFUNDED later, on charge.refunded; no store credit.
+        assertThat(returnRequest.getRefundedAt()).isNull();
+        verifyNoInteractions(storeCreditService);
+    }
+
+    @Test
+    void accept_storeCredit_creditsTheBalanceAndIsRefundedAtOnce_withoutStripe() {
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1));
+        returnRequest.setRefundMethod(RefundMethod.STORE_CREDIT);
+
+        final ReturnRequestResponseDto response = inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(response.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(response.getRefundMethod()).isEqualTo(RefundMethod.STORE_CREDIT);
+        assertThat(returnRequest.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(returnRequest.getRefundedAt()).isEqualTo(returnRequest.getAcceptedAt());
+        assertThat(returnRequest.getRefundRequestedAt()).isNull();
+        assertThat(order.getReturnedAmount()).isEqualByComparingTo("500.00");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        verify(creditNoteService).issueForReturn(eq(order), eq(returnRequest), any(ReturnRefund.class));
+        verify(storeCreditService).creditForReturn(returnRequest);
+        verify(orderRepository).save(order);
+        // ReturnRefundedEvent only: no ReturnAcceptedEvent, so no Stripe refund is requested.
+        assertThat(publishedEvent()).isInstanceOf(ReturnRefundedEvent.class);
+    }
+
+    @Test
+    void accept_storeCredit_totalReturn_closesTheOrder() {
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 2), item(mouse, 1));
+        returnRequest.setRefundMethod(RefundMethod.STORE_CREDIT);
+
+        inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        assertThat(order.getReturnedAmount()).isEqualByComparingTo("1030.00");
+    }
+
+    @Test
+    void accept_afterAReturnRefundedAsStoreCredit_takesOnlyWhatIsLeftPaid() {
+        // The earlier return never went through Stripe: the card still shows 1030 paid.
+        final ReturnRequestEntity earlier = aReturn(2L, ReturnStatus.REFUNDED, ReturnReason.WITHDRAWAL, item(laptop, 1));
+        earlier.setRefundMethod(RefundMethod.STORE_CREDIT);
+        earlier.setRefundAmount(new BigDecimal("500.00"));
+        earlier.setRefundShippingAmount(BigDecimal.ZERO);
+        returnsOfTheOrder.add(earlier);
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1), item(mouse, 1));
+
+        inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(returnRequest.isTotalReturn()).isTrue();
+        assertThat(returnRequest.getRefundAmount()).isEqualByComparingTo("530.00");
     }
 
     @ParameterizedTest

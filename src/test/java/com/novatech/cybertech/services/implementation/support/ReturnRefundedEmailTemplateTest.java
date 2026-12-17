@@ -58,6 +58,17 @@ class ReturnRefundedEmailTemplateTest {
     }
 
     @Test
+    @DisplayName("store credit: says the amount went to the store credit, not to the card")
+    void storeCredit() {
+        final Map<String, Object> variables = variables();
+        variables.put("storeCredit", true);
+
+        assertThat(render(variables)).contains("crédité sur votre bon d'achat").doesNotContain("moyen de paiement sous quelques jours");
+        variables.put("storeCredit", false);
+        assertThat(render(variables)).contains("moyen de paiement sous quelques jours").doesNotContain("bon d'achat");
+    }
+
+    @Test
     @DisplayName("refund of a return accepted before credit notes existed: no VAT block, no credit note sentence")
     void withoutCreditNote() {
         assertThat(render(variables())).doesNotContain("Total HT").doesNotContain("avoir");

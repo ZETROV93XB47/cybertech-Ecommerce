@@ -30,6 +30,7 @@ public class TestDataCleaner {
 
     private static final List<String> TABLES = List.of(
             "paymentTable",
+            "storeCreditTable",
             "creditNoteTable",
             "invoiceTable",
             "returnItemTable",

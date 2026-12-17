@@ -1,5 +1,8 @@
 package com.novatech.cybertech.utils;
 
+import java.time.LocalDateTime;
+import com.novatech.cybertech.entities.enums.ReturnStatus;
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
@@ -59,6 +62,27 @@ public final class ReturnRefundUtils {
     public static BigDecimal outstandingRefund(final OrderEntity order, final ReturnRequestEntity returnRequest) {
         final BigDecimal refundAmount = returnRequest.getRefundAmount() == null ? BigDecimal.ZERO : returnRequest.getRefundAmount();
         return refundAmount.subtract(effectiveRefundedAmount(order, returnRequest.getUuid())).max(BigDecimal.ZERO);
+    }
+
+    /** The refund method of a return; {@code CARD} for a return requested before store credit existed. */
+    public static RefundMethod refundMethodOf(final ReturnRequestEntity returnRequest) {
+        return returnRequest.getRefundMethod() != null ? returnRequest.getRefundMethod() : RefundMethod.CARD;
+    }
+
+    /** {@code true} when the return is refunded as store credit rather than on the card. */
+    public static boolean isStoreCredit(final ReturnRequestEntity returnRequest) {
+        return refundMethodOf(returnRequest) == RefundMethod.STORE_CREDIT;
+    }
+
+    /**
+     * Marks an accepted return refunded at {@code now} and adds its refund to the order's
+     * {@code returnedAmount} (Stripe confirmation, or store credit at the acceptance).
+     */
+    public static void markRefunded(final OrderEntity order, final ReturnRequestEntity returnRequest, final LocalDateTime now) {
+        returnRequest.setStatus(ReturnStatus.REFUNDED);
+        returnRequest.setRefundedAt(now);
+        order.setReturnedAmount((order.getReturnedAmount() != null ? order.getReturnedAmount() : BigDecimal.ZERO)
+                .add(returnRequest.getRefundAmount() != null ? returnRequest.getRefundAmount() : BigDecimal.ZERO));
     }
 
     private static List<PaymentEntity> attemptsOf(final OrderEntity order) {

@@ -1,5 +1,7 @@
 package com.novatech.cybertech.dto.request.returns;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.enums.ReturnReason;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
@@ -33,4 +35,12 @@ public class ReturnRequestCreateDto {
 
     @Size(max = 1000, message = "Comment must be at most 1000 characters")
     private String comment;
+
+    /**
+     * CARD (default when absent) or STORE_CREDIT. Choosing STORE_CREDIT is the customer's express
+     * agreement to be refunded otherwise than on the original payment method.
+     */
+    @Schema(description = "How the refund is paid: CARD (default) or STORE_CREDIT, credited at once and valid 12 months",
+            example = "CARD", nullable = true)
+    private RefundMethod refundMethod;
 }

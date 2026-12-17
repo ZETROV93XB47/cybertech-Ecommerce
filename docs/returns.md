@@ -59,6 +59,9 @@ Après un retour partiel, elle reste `DELIVERED` : d'autres lignes peuvent encor
    émis par `ShippingProviderService#createReturnTrackingNumber` ; colonne unique.
 9. Commentaire facultatif, 1 000 caractères au plus.
 10. Les frais de retour sont offerts : rien n'est retenu sur le remboursement.
+11. `refundMethod` (2026-12-17, TVA 2/2 lot C1) : `CARD` (défaut si absent) ou `STORE_CREDIT`.
+    Pour une rétractation, la loi impose le même moyen de paiement sauf accord exprès du client :
+    choisir `STORE_CREDIT` vaut cet accord (case à cocher côté front). Voir « Bon d'achat ».
 
 ## Inspection
 
@@ -131,6 +134,17 @@ payé 460,00 €.
   `460,00 − 45,00 = 415,00 €` (`360 + 45 + 10` de port, `refundShippingAmount = 10,00`).
   Après confirmation Stripe : commande `RETURNED`, `returnedAmount = 460,00`, utilisation de la
   remise libérée, points de récompense rendus.
+
+## Bon d'achat (`refundMethod = STORE_CREDIT`)
+
+À l'acceptation : même calcul, même avoir, puis le montant crédite le bon d'achat du client
+(`StoreCreditService#creditForReturn`, lot valable 12 mois, `docs/store-credit.md`) et le retour
+passe **`REFUNDED` aussitôt** (`refundedAt` = `acceptedAt`, `refundRequestedAt` reste null) : aucun
+remboursement Stripe, pas d'attente de `charge.refunded`. Même effet qu'un remboursement carte
+confirmé : `returnedAmount` de la commande augmenté, commande `RETURNED` sur retour total,
+notification `RETURN_REFUNDED` (l'e-mail dit « crédité sur votre bon d'achat »). Pour les retours
+suivants de la commande, « ce qui reste payé » retire les montants passés en bon d'achat (la
+carte, elle, n'a rien vu passer).
 
 ## Remboursement et confirmation
 

@@ -1,5 +1,7 @@
 package com.novatech.cybertech.integration.returns;
 
+import com.novatech.cybertech.repositories.StoreCreditTransactionRepository;
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.CreditNoteEntity;
 import com.novatech.cybertech.entities.InvoiceEntity;
 import com.novatech.cybertech.repositories.CreditNoteRepository;
@@ -147,6 +149,7 @@ class ReturnFlowIT {
     private static final String DHL_TRACKING_PATTERN = "RET-DHL-[0-9A-F]{12}";
     private static final String INSPECT = ADMIN_RETURNS + "/{uuid}/inspect";
     private static final String MY_CREDIT_NOTES = "/api/v1/services/credit-notes/mine";
+    private static final String MY_STORE_CREDIT = "/api/v1/services/store-credit/me";
     private static final String AUTO_INSPECT_STEP = "AutoInspectReturnsTasklet";
     private static final String RETRY_REFUNDS_STEP = "RetryReturnRefundsTasklet";
     private static final String DISCOUNT_KEY = "IT-RETURNS";
@@ -163,6 +166,7 @@ class ReturnFlowIT {
     @Autowired private ReturnRequestRepository returnRequestRepository;
     @Autowired private CreditNoteRepository creditNoteRepository;
     @Autowired private InvoiceRepository invoiceRepository;
+    @Autowired private StoreCreditTransactionRepository storeCreditTransactionRepository;
     @Autowired private ReturnRequestService returnRequestService;
     @Autowired private TestDataCleaner testDataCleaner;
     @Autowired private TransactionTemplate transactionTemplate;
@@ -521,6 +525,58 @@ class ReturnFlowIT {
         assertThat(balance()).isEqualTo(1_020 - 500);
         // The rest of the order can still be returned.
         requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, item(order, 0, 1)).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("store credit: credited and REFUNDED at the acceptance without Stripe; the rest, by card, takes only what is left paid")
+    void storeCreditReturnIsCreditedAtOnce() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        stripeRefundsSucceed();
+        final ReturnRequestCreateDto storeCreditRequest = ReturnRequestCreateDto.builder().orderUuid(order.getUuid())
+                .reason(ReturnReason.WITHDRAWAL).items(List.of(item(order, 0, 1))).refundMethod(RefundMethod.STORE_CREDIT).build();
+        final UUID returnUuid = UUID.fromString(uuidOf(mockMvc.perform(post(RETURNS).with(jwtUser(user.getKeycloakId())).with(csrf())
+                .contentType(APPLICATION_JSON).accept(APPLICATION_JSON).content(asJsonString(storeCreditRequest)))
+                .andExpect(jsonPath("$.refundMethod").value("STORE_CREDIT"))));
+
+        transitAndInspect(returnUuid);
+
+        final ReturnRequestEntity refunded = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(refunded.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(refunded.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(refunded.getRefundedAt()).isNotNull();
+        assertThat(refunded.getRefundRequestedAt()).isNull();
+        assertThat(refunded.getCreditNoteNumber()).startsWith("AV-");
+        verify(stripeProcessor, never()).refund(any(), any(), eq("return-" + returnUuid), any());
+        final OrderEntity stillDelivered = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(stillDelivered.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        assertThat(stillDelivered.getReturnedAmount()).isEqualByComparingTo("500.00");
+        assertThat(storeCreditTransactionRepository.findByReturnRequest_Id(refunded.getId())).hasValueSatisfying(lot ->
+                assertThat(lot.getExpiresAt()).isAfter(LocalDateTime.now().plusDays(364)));
+        mockMvc.perform(get(MY_STORE_CREDIT).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance").value(500.0))
+                .andExpect(jsonPath("$.nextExpiringAmount").value(500.0));
+        mockMvc.perform(get(MY_STORE_CREDIT + "/history").with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].type").value("CREDIT"))
+                .andExpect(jsonPath("$.content[0].returnUuid").value(returnUuid.toString()));
+        awaitNotifications(NotificationType.RETURN_REFUNDED);
+
+        // The rest by card: 1030 paid, 500 already given as store credit, so 530 go back to the card.
+        final UUID cardReturnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL,
+                item(order, 0, 1), item(order, 1, 1))));
+        transitAndInspect(cardReturnUuid);
+
+        final ReturnRequestEntity accepted = returnRequestRepository.findByUuid(cardReturnUuid).orElseThrow();
+        assertThat(accepted.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(accepted.isTotalReturn()).isTrue();
+        assertThat(accepted.getRefundAmount()).isEqualByComparingTo("530.00");
+        verify(stripeProcessor).refund(eq(order.getUuid()), eq(new Money(new BigDecimal("530.00"), CurrencyCode.EUR)),
+                eq("return-" + cardReturnUuid), eq(STRIPE_PAYMENT_ID));
+        confirmRefundWebhook(order);
+        final OrderEntity returned = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(returned.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        assertThat(returned.getReturnedAmount()).isEqualByComparingTo("1030.00");
     }
 
     @Test

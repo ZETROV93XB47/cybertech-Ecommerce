@@ -150,10 +150,7 @@ public class ReturnRefundTransactionalDelegateImp implements ReturnRefundTransac
         }
         final LocalDateTime now = LocalDateTime.now();
         confirmed.forEach(returnRequest -> {
-            returnRequest.setStatus(ReturnStatus.REFUNDED);
-            returnRequest.setRefundedAt(now);
-            order.setReturnedAmount((order.getReturnedAmount() != null ? order.getReturnedAmount() : BigDecimal.ZERO)
-                    .add(returnRequest.getRefundAmount() != null ? returnRequest.getRefundAmount() : BigDecimal.ZERO));
+            ReturnRefundUtils.markRefunded(order, returnRequest, now);
             eventPublisher.publishEvent(new ReturnRefundedEvent(ReturnEventUtils.toEventDto(returnRequest)));
             log.info("Return {} of order {} refunded ({})", returnRequest.getUuid(), order.getUuid(), returnRequest.getRefundAmount());
         });

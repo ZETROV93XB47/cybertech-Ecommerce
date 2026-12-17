@@ -70,7 +70,8 @@
 
     <p th:if="${creditNoteNumber != null}">L'avoir <strong th:text="${creditNoteNumber}">AV-2026-000001</strong> est disponible dans votre espace client, rubrique « Mes avoirs ».</p>
 
-    <p>Le remboursement apparaît sur votre moyen de paiement sous quelques jours ouvrés, selon votre banque.</p>
+    <p th:if="${storeCredit}">Le montant a été crédité sur votre bon d'achat, utilisable sur vos prochaines commandes pendant 12 mois. Votre solde est visible dans votre espace client, rubrique « Mon bon d'achat ».</p>
+    <p th:unless="${storeCredit}">Le remboursement apparaît sur votre moyen de paiement sous quelques jours ouvrés, selon votre banque.</p>
 
     <div class="footer">
         Cybertech - Merci de votre confiance

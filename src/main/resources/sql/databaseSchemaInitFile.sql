@@ -798,3 +798,35 @@ CREATE TABLE creditNoteTable
     CONSTRAINT fk_credit_note_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- ============================================================================================
+-- TVA 2/2, lot C1 : bon d'achat gagné par un retour (docs/store-credit.md)
+-- ============================================================================================
+ALTER TABLE returnRequestTable
+    ADD COLUMN refundMethod VARCHAR(20) NULL; -- CARD (null = CARD, retours antérieurs) | STORE_CREDIT
+
+CREATE TABLE storeCreditTable
+(
+    id              BIGINT         NOT NULL AUTO_INCREMENT,
+    uuid            BINARY(16)     NOT NULL,
+    createdAt       DATETIME(6)    NOT NULL,
+    updatedAt       DATETIME(6),
+    version         BIGINT         NOT NULL,
+    userId          BIGINT         NOT NULL,
+    type            VARCHAR(20)    NOT NULL, -- CREDIT | EXPIRE
+    amount          DECIMAL(19, 2) NOT NULL, -- signé, TTC
+    remainingAmount DECIMAL(19, 2),          -- CREDIT : reste non utilisé
+    expiresAt       DATETIME(6),             -- CREDIT : fin de validité (12 mois)
+    occurredAt      DATETIME(6)    NOT NULL,
+    returnRequestId BIGINT,                  -- CREDIT : retour remboursé en bon d'achat
+    lotId           BIGINT,                  -- EXPIRE : lot expiré
+    description     VARCHAR(255),
+    PRIMARY KEY (id),
+    CONSTRAINT uk_store_credit_uuid UNIQUE (uuid),
+    CONSTRAINT uk_store_credit_return_request UNIQUE (returnRequestId),
+    INDEX idx_store_credit_user_occurred (userId, occurredAt),
+    INDEX idx_store_credit_lot_expiry (type, remainingAmount, expiresAt),
+    CONSTRAINT fk_store_credit_user FOREIGN KEY (userId) REFERENCES userTable (id) ON DELETE CASCADE,
+    CONSTRAINT fk_store_credit_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE SET NULL
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;

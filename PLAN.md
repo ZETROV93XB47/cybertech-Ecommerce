@@ -1,5 +1,14 @@
 # Plan
 
+- [x] **Session du 2026-12-17 (soir) — TVA 2/2, lot C1 : gagner un bon d'achat au retour** (estimé ~2 h ; l'utilisation du bon au paiement = lot C2, session suivante). `mvnw test` 3 331 / 0 échec / 17 ignorés ; `ReturnFlowIT` 12/12, `InvoiceFlowIT` 3/3.
+  - [x] `RefundMethod` (`CARD` défaut, `STORE_CREDIT`) sur `ReturnRequestCreateDto` / `ReturnRequestEntity` / `ReturnRequestResponseDto` ; tests.
+  - [x] `StoreCreditTransactionEntity` (`storeCreditTable` : CREDIT / EXPIRE, lots avec reste et expiration 12 mois), repository, `StoreCreditService(Imp)` (crédit d'un retour idempotent, solde, historique, expiration d'un lot) ; tests.
+  - [x] Acceptation d'un retour `STORE_CREDIT` : avoir, crédit du solde, retour `REFUNDED` aussitôt (montant rendu sur la commande, commande `RETURNED` sur retour total, `ReturnRefundedEvent`), pas de remboursement Stripe ; montant restant payé des retours suivants corrigé ; tests.
+  - [x] Job `STORE_CREDIT_EXPIRATION_JOB` (quotidien, ShedLock) ; tests.
+  - [x] API `GET /store-credit/me`, `GET /store-credit/me/history` (`*ApiSpec`) ; tests MockMvc.
+  - [x] E-mail `return-refunded` : « crédité sur votre bon d'achat » ; tests.
+  - [x] `ReturnFlowIT` (retour en bon d'achat), `mvnw test` vert, docs (`docs/returns.md`, `docs/store-credit.md`), Postman, schéma, `progress.md`, commit.
+
 - [x] **Session du 2026-12-17 (suite) — numérotation simplifiée + TVA 2/2, lot B : avoirs** (estimé ~2 h). `mvnw test` 3 302 / 0 échec / 17 ignorés ; `ReturnFlowIT` 11/11, `InvoiceFlowIT` 3/3, `ShipPaidOrdersStepIT` 5/5. Numéro inséré provisoire (UUID) puis remplacé par `FA/AV-<année>-<id>` dans la même transaction.
   - [x] Numérotation simplifiée (décision du propriétaire) : numéro = préfixe + année + id du document (`FA-2026-000042`), plus de `documentSequenceTable` ni de `DocumentNumberService` ; tests, docs, spec.
   - [x] `ReturnRefundCalculationUtils` : détail par ligne retournée (TTC après part de remise), somme = `productsAmount` ; tests.

@@ -226,6 +226,10 @@ Règle du propriétaire : **le client choisit**. Bon d'achat s'il le demande, re
 Le lot C dépend du lot B (avoir) et touche le paiement : il mérite sa propre session et une
 relecture de cette section avant de commencer.
 
+> **Avancement (2026-12-17)** : lot C découpé en deux. **C1 fait** (gagner : `refundMethod`, crédit à
+> l'acceptation, retour `REFUNDED` aussitôt, `storeCreditTable`, expiration, `GET /store-credit/me[/history]`,
+> `docs/store-credit.md`). **C2 à faire** : utilisation au devis / à la commande / au paiement.
+
 ## 8. Tests
 
 - `DocumentNumberServiceImpTest` + IT de concurrence : 20 émissions parallèles → numéros 1 à 20,

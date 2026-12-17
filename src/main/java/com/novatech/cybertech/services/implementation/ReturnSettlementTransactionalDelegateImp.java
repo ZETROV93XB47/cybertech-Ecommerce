@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.enums.OrderStatus;
+import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.dto.data.ReturnRefundLine;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
@@ -59,6 +62,7 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
     private final StockService stockService;
     private final LoyaltyService loyaltyService;
     private final CreditNoteService creditNoteService;
+    private final StoreCreditService storeCreditService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -130,8 +134,30 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
         log.info("Return {} of order {} accepted: refund {} (shipping {}), total return {}, restocked {}, {} loyalty point(s) removed, {} reward point(s) given back",
                 returnRequest.getUuid(), order.getUuid(), refund.refundAmount(), refund.shippingAmount(), refund.totalReturn(),
                 restocked, pointsRemoved, rewardPointsRestored);
-        // 4) The Stripe refund is requested after commit (ReturnRefundListener).
-        eventPublisher.publishEvent(new ReturnAcceptedEvent(ReturnEventUtils.toEventDto(returnRequest)));
+        // 4) Store credit: credited and refunded now. Card: the Stripe refund is requested after
+        //    commit (ReturnRefundListener), the return is REFUNDED on charge.refunded.
+        if (ReturnRefundUtils.isStoreCredit(returnRequest)) {
+            refundAsStoreCredit(order, returnRequest, now);
+        } else {
+            eventPublisher.publishEvent(new ReturnAcceptedEvent(ReturnEventUtils.toEventDto(returnRequest)));
+        }
+    }
+
+    /**
+     * Lot C of the VAT 2/2 spec: the refund goes to the customer's store credit, so the return
+     * is over at once (no Stripe refund, no charge.refunded to wait for). Same effects as a
+     * confirmed card refund: refunded amount on the order, order RETURNED on a total return.
+     */
+    private void refundAsStoreCredit(final OrderEntity order, final ReturnRequestEntity returnRequest, final LocalDateTime now) {
+        storeCreditService.creditForReturn(returnRequest);
+        ReturnRefundUtils.markRefunded(order, returnRequest, now);
+        if (returnRequest.isTotalReturn()) {
+            order.setStatus(OrderStatus.RETURNED);
+            log.info("Order {} marked as RETURNED", order.getUuid());
+        }
+        orderRepository.save(order);
+        log.info("Return {} of order {} refunded as store credit ({})", returnRequest.getUuid(), order.getUuid(), returnRequest.getRefundAmount());
+        eventPublisher.publishEvent(new ReturnRefundedEvent(ReturnEventUtils.toEventDto(returnRequest)));
     }
 
     /** Every current line of the order, with the units already settled and those of this return. */
@@ -151,14 +177,19 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
 
     /**
      * What the customer still has paid: captured payments minus the refunds Stripe accepted, minus
-     * what the earlier accepted returns still have to refund (refund not requested or not accepted yet).
+     * what the earlier accepted returns still have to refund (refund not requested or not accepted yet),
+     * minus the earlier returns refunded as store credit (never refunded on the card).
      */
     private static BigDecimal remainingNetPaid(final OrderEntity order, final List<ReturnRequestEntity> settledBefore) {
         final BigDecimal outstanding = settledBefore.stream()
-                .filter(other -> other.getStatus() == ReturnStatus.ACCEPTED)
+                .filter(other -> other.getStatus() == ReturnStatus.ACCEPTED && !ReturnRefundUtils.isStoreCredit(other))
                 .map(other -> ReturnRefundUtils.outstandingRefund(order, other))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return OrderPaymentUtils.netPaidAmount(order).subtract(outstanding);
+        final BigDecimal storeCredited = settledBefore.stream()
+                .filter(ReturnRefundUtils::isStoreCredit)
+                .map(other -> other.getRefundAmount() != null ? other.getRefundAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return OrderPaymentUtils.netPaidAmount(order).subtract(outstanding).subtract(storeCredited);
     }
 
     private static BigDecimal productsRefundOf(final ReturnRequestEntity returnRequest) {

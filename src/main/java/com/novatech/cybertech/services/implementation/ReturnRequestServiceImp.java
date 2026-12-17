@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.dto.data.ReturnedQuantity;
 import com.novatech.cybertech.dto.request.returns.ReturnItemRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRequestCreateDto;
@@ -123,6 +124,7 @@ public class ReturnRequestServiceImp implements ReturnRequestService {
                 .comment(request.getComment() == null || request.getComment().isBlank() ? null : request.getComment().strip())
                 .carrier(order.getShippingProvider())
                 .requestedAt(now)
+                .refundMethod(request.getRefundMethod() != null ? request.getRefundMethod() : RefundMethod.CARD)
                 .build();
         requestedByLine.forEach((lineUuid, quantity) -> returnRequest.getItems().add(ReturnItemEntity.builder()
                 .returnRequest(returnRequest)

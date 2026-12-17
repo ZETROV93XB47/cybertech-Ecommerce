@@ -42,6 +42,7 @@ public class CyberTechAppConstants {
     public static final String INVOICE_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/invoices";
     public static final String INVOICE_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/invoices";
     public static final String CREDIT_NOTE_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/credit-notes";
+    public static final String STORE_CREDIT_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/store-credit";
 
     /**
      * Reserved {@code discountKey} meaning "no discount applied" — the only campaign
@@ -84,6 +85,7 @@ public class CyberTechAppConstants {
     public static final String PAYMENT_OUTBOX_RECOVERY_JOB = "PAYMENT_OUTBOX_RECOVERY_JOB";
     /** Invoices issued without their PDF (rendering or S3 failed after commit): InvoicePdfRecoveryTasklet (docs/invoices.md). */
     public static final String INVOICE_PDF_JOB = "INVOICE_PDF_JOB";
+    public static final String STORE_CREDIT_EXPIRATION_JOB = "STORE_CREDIT_EXPIRATION_JOB";
     /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
     public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";
@@ -121,6 +123,7 @@ public class CyberTechAppConstants {
     public static final int DEFAULT_PAGE_SIZE_WISHLIST = 20;
     public static final int DEFAULT_PAGE_SIZE_STOCK_ALERT = 20;
     public static final int DEFAULT_PAGE_SIZE_LOYALTY_HISTORY = 20;
+    public static final int DEFAULT_PAGE_SIZE_STORE_CREDIT_HISTORY = 20;
     public static final int DEFAULT_PAGE_SIZE_RETURNS = 20;
     public static final String RETURNS_DEFAULT_SORT_FIELD = "requestedAt";
     public static final int DEFAULT_PAGE_SIZE_INVOICES = 20;
