@@ -1,6 +1,6 @@
 # Spec — TVA 2/2 : factures, avoirs, HT/TVA dans les e-mails, bon d'achat au retour
 
-> Date : 2026-12-17 · Statut : **brouillon, décisions D1 à D8 à valider par le propriétaire**
+> Date : 2026-12-17 · Statut : **validé par le propriétaire le 2026-12-17** (réponses en §10)
 > Prérequis livrés : TVA 1/2 (`docs/vat.md`, 2026-11-28), retours 1/3 et 2/3 (`docs/returns.md`).
 > Hors périmètre : OSS / ventes hors France, export comptable (FEC), facturation électronique
 > B2B (réforme 2026-2027 : ne concerne pas les ventes aux particuliers), clients professionnels.
@@ -85,14 +85,22 @@ par un essai avant tout le reste (étape 0 du lot A).*
 
 **D6 — Commandes expédiées avant la fonctionnalité** : pas de rattrapage massif. Si un retour est
 accepté sur une commande sans facture, la facture est émise à ce moment-là (datée du jour,
-mention « facture établie a posteriori »), puis l'avoir. En local il n'y a que des données de
-test ; pas de prod réelle à ce jour (à confirmer).
+mention « facture établie a posteriori »), puis l'avoir. Il n'y a pas et n'y aura pas de prod
+réelle (confirmé le 2026-12-17) : seules les données de test locales sont concernées.
 
 **D7 — E-mails : HT et TVA affichés, pas de PDF en pièce jointe dans la v1.**
 Le PDF est généré après commit, en même temps que l'e-mail d'expédition : le joindre créerait une
 course. L'e-mail d'expédition dit « votre facture FA-… est disponible dans votre espace client »
-(lien front). Pièce jointe possible plus tard via un e-mail « facture disponible » déclenché par
-la génération du PDF.
+(lien front). Pièce jointe possible plus tard, voir « Évolution : PDF joint » ci-dessous.
+
+*Évolution : PDF joint (non prévue en v1).* `MailServiceImp` construit déjà un
+`MimeMessageHelper(message, true, "UTF-8")` multipart : il suffit d'ajouter à `EmailDto` une
+liste de pièces jointes **par référence** (`{fileName, s3Key, contentType}`) et d'appeler
+`helper.addAttachment(fileName, new ByteArrayResource(s3Service.download(key)), contentType)`.
+On stocke la clé S3, jamais les octets, parce que la ligne `notificationTable.payload` est
+rejouée par `REDELIVER_FAILED_NOTIFICATIONS_JOB`. L'envoi part d'un e-mail « Votre facture
+FA-… » publié par le listener du PDF après son dépôt sur S3 : plus de course avec la génération.
+Sans dépendance nouvelle (Mailpit affiche les pièces jointes en local).
 
 **D8 — Bon d'achat au retour (lot C)** : voir §7. Le choix se fait **à la demande de retour**,
 remboursement par défaut.
@@ -178,11 +186,13 @@ Nouvelles exceptions `InvoiceNotFoundException`, `InvoicePdfNotReadyException`, 
 Les montants viennent des colonnes figées, jamais d'un recalcul. Commande ancienne sans TVA
 figée : lignes HT/TVA masquées (`th:if`).
 
-## 6. Migrations
+## 6. Schéma
 
-`sql/migrations/2026-12-xx-invoices.sql` (idempotente, même style que les précédentes) :
-`documentSequenceTable`, `invoiceTable`, `creditNoteTable`, `orderItemTable.productName`
-(+ rétro-remplissage depuis `productTable.name`). Ajout au `databaseSchemaInitFile.sql`.
+Pas de script de migration : il n'y aura pas de prod (décision du 2026-12-17), le schéma local
+évolue par `ddl-auto=update`. Les nouvelles tables (`documentSequenceTable`, `invoiceTable`,
+`creditNoteTable`) et la colonne `orderItemTable.productName` sont seulement ajoutées à
+`sql/databaseSchemaInitFile.sql` pour qu'une base neuve soit complète. Les lignes de commande
+existantes ont `productName` null : la facture retombe alors sur le nom actuel du produit.
 
 ## 7. Lot C — Bon d'achat à la place du remboursement (décision du 2026-12-17)
 
@@ -229,16 +239,17 @@ relecture de cette section avant de commencer.
 
 | Session | Contenu | Pré-requis |
 |---|---|---|
-| A | Étape 0 : essai openhtmltopdf sur Java 26 ; numérotation ; facture à l'expédition ; PDF + S3 + job de rattrapage ; endpoints ; `productName` figé ; e-mails commande/expédition | D1, D2, D4, D5, D6, D7 validées ; identité vendeur fictive fournie |
+| A | Étape 0 : essai openhtmltopdf sur Java 26 ; numérotation ; facture à l'expédition ; PDF + S3 + job de rattrapage ; endpoints ; `productName` figé ; e-mails commande/expédition | aucun (décisions validées, identité vendeur fictive inventée) |
 | B | Détail par ligne des retours ; avoir à l'acceptation ; PDF avoir ; e-mail de remboursement ; `ReturnFlowIT` | A |
 | C | Bon d'achat (choix au retour, solde, utilisation au paiement) | B + relecture du §7 |
 
-## 10. Questions ouvertes pour le propriétaire
+## 10. Décisions du propriétaire
 
-1. D1 : facture à l'expédition, d'accord ?
-2. D6 : y a-t-il une prod réelle avec des commandes déjà expédiées ? (sinon : émission tardive
-   au besoin suffit).
-3. Identité vendeur fictive à utiliser (raison sociale, adresse, SIREN…) ou je l'invente ?
-4. D7 : pas de PDF joint aux e-mails en v1, d'accord ?
-5. Lot C : choix du mode de restitution à la demande de retour, validité 12 mois, cumul avec
-   remises et fidélité : d'accord ?
+Réponses du propriétaire (2026-12-17) :
+
+1. D1, facture à l'expédition : **oui**.
+2. Prod réelle : **non, et il n'y en aura pas** ; émission tardive au besoin, pas de script de
+   migration (§6).
+3. Identité vendeur : **valeurs fictives inventées**.
+4. D7, pas de PDF joint en v1 : **oui** (évolution décrite sous D7).
+5. Lot C, choix à la demande de retour, validité 12 mois, cumulable : **oui**.
