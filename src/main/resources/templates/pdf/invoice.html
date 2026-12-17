@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org" lang="fr">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="'Facture ' + ${invoice.number}">Facture</title>
+    <style>
+        @page { size: A4; margin: 18mm 15mm 24mm 15mm;
+            @bottom-center { content: element(footer); } }
+        body { font-family: 'DejaVu Sans', sans-serif; font-size: 9pt; color: #1f2933; }
+        h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #0b3d91; white-space: nowrap; }
+        .header { width: 100%; margin-bottom: 8mm; }
+        .header td { vertical-align: top; }
+        .header td.seller { width: 42%; }
+        .seller-name, .buyer-name { font-weight: bold; font-size: 10.5pt; }
+        .box { border: 1px solid #cbd2d9; padding: 3mm; }
+        .meta td { padding: 0.6mm 3mm 0.6mm 0; white-space: nowrap; }
+        .reference { font-size: 8pt; }
+        table.lines { width: 100%; border-collapse: collapse; margin-top: 6mm; }
+        table.lines th { background: #0b3d91; color: #ffffff; font-weight: bold; padding: 1.6mm; text-align: right; }
+        table.lines td { border-bottom: 1px solid #e4e7eb; padding: 1.6mm; text-align: right; }
+        table.lines th.left, table.lines td.left { text-align: left; }
+        .totals { width: 45%; margin-left: 55%; margin-top: 5mm; border-collapse: collapse; }
+        .totals td { padding: 1.2mm 1.6mm; text-align: right; }
+        .totals tr.grand td { font-weight: bold; font-size: 11pt; border-top: 2px solid #0b3d91; }
+        table.vat { border-collapse: collapse; margin-top: 6mm; }
+        table.vat th, table.vat td { border: 1px solid #cbd2d9; padding: 1.2mm 2.5mm; text-align: right; }
+        .note { margin-top: 6mm; }
+        .late { margin-top: 3mm; font-style: italic; }
+        #footer { position: running(footer); font-size: 7.5pt; color: #616e7c; text-align: center; }
+    </style>
+</head>
+<body>
+<div id="footer">
+    <span th:text="${invoice.seller.name} + ' — ' + ${invoice.seller.legalForm} + ' — ' + ${invoice.seller.street} + ', ' + ${invoice.seller.zipCode} + ' ' + ${invoice.seller.city}">Vendeur</span><br/>
+    <span th:text="'SIREN ' + ${invoice.seller.siren} + ' — ' + ${invoice.seller.rcs} + ' — TVA intracommunautaire ' + ${invoice.seller.vatNumber}">Identifiants</span>
+</div>
+
+<table class="header">
+    <tr>
+        <td class="seller">
+            <div class="seller-name" th:text="${invoice.seller.name}">CyberTech SAS</div>
+            <div th:text="${invoice.seller.street}">Rue</div>
+            <div th:text="${invoice.seller.zipCode} + ' ' + ${invoice.seller.city}">Ville</div>
+            <div th:text="${invoice.seller.country}">Pays</div>
+            <div th:text="'SIREN ' + ${invoice.seller.siren}">SIREN</div>
+            <div th:text="'TVA ' + ${invoice.seller.vatNumber}">TVA</div>
+            <div th:text="${invoice.seller.email}">email</div>
+        </td>
+        <td>
+            <h1 th:text="'Facture ' + ${invoice.number}">Facture FA-2026-000001</h1>
+            <table class="meta">
+                <tr><td>Date de facture</td><td th:text="${#temporals.format(invoice.issuedAt, 'dd/MM/yyyy')}">01/01/2026</td></tr>
+                <tr><td>Date de la vente</td><td th:text="${#temporals.format(invoice.orderDate, 'dd/MM/yyyy')}">01/01/2026</td></tr>
+                <tr><td>Commande</td><td class="reference" th:text="${invoice.orderUuid}">uuid</td></tr>
+            </table>
+            <div class="box">
+                <div>Facturé à</div>
+                <div class="buyer-name" th:text="${invoice.buyer.name}">Client</div>
+                <div th:if="${invoice.buyer.street != null}" th:text="${invoice.buyer.street}">Rue</div>
+                <div th:if="${invoice.buyer.city != null}" th:text="${invoice.buyer.zipCode} + ' ' + ${invoice.buyer.city}">Ville</div>
+                <div th:if="${invoice.buyer.country != null}" th:text="${invoice.buyer.country}">Pays</div>
+            </div>
+        </td>
+    </tr>
+</table>
+
+<table class="lines">
+    <thead>
+    <tr>
+        <th class="left">Désignation</th>
+        <th>Qté</th>
+        <th>PU HT</th>
+        <th>TVA</th>
+        <th>PU TTC</th>
+        <th>Total HT</th>
+        <th>Total TTC</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="line : ${invoice.lines}">
+        <td class="left" th:text="${line.designation}">Produit</td>
+        <td th:text="${line.quantity}">1</td>
+        <td th:text="${#numbers.formatDecimal(line.unitPriceExclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+        <td th:text="${#numbers.formatDecimal(line.vatRate, 1, 'WHITESPACE', 2, 'COMMA')} + ' %'">20,00 %</td>
+        <td th:text="${#numbers.formatDecimal(line.unitPriceInclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+        <td th:text="${#numbers.formatDecimal(line.totalExclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+        <td th:text="${#numbers.formatDecimal(line.totalInclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+    </tr>
+    <tr th:if="${invoice.discountLabel != null}">
+        <td class="left" colspan="6" th:text="'Remise : ' + ${invoice.discountLabel}">Remise</td>
+        <td th:text="'- ' + ${#numbers.formatDecimal(invoice.discountAmount, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">- 0,00 €</td>
+    </tr>
+    </tbody>
+</table>
+
+<table class="totals">
+    <tr><td>Total HT</td><td th:text="${#numbers.formatDecimal(invoice.totalExclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td></tr>
+    <tr><td>Total TVA</td><td th:text="${#numbers.formatDecimal(invoice.totalVat, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td></tr>
+    <tr class="grand"><td>Total TTC</td><td th:text="${#numbers.formatDecimal(invoice.totalInclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td></tr>
+</table>
+
+<table class="vat">
+    <thead>
+    <tr><th>Taux de TVA</th><th>Base HT</th><th>Montant TVA</th><th>Total TTC</th></tr>
+    </thead>
+    <tbody>
+    <tr th:each="vat : ${invoice.vatBreakdown}">
+        <td th:text="${#numbers.formatDecimal(vat.rate, 1, 'WHITESPACE', 2, 'COMMA')} + ' %'">20,00 %</td>
+        <td th:text="${#numbers.formatDecimal(vat.taxableAmount, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+        <td th:text="${#numbers.formatDecimal(vat.vatAmount, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+        <td th:text="${#numbers.formatDecimal(vat.amountInclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</td>
+    </tr>
+    </tbody>
+</table>
+
+<div class="note">
+    <div th:if="${invoice.paidAt != null}" th:text="'Facture acquittée : payée par carte bancaire le ' + ${#temporals.format(invoice.paidAt, 'dd/MM/yyyy')} + '.'">Payée</div>
+    <div th:if="${invoice.paidAt == null}">Facture acquittée : payée par carte bancaire.</div>
+    <div>Montants en euros. La TVA est calculée après remise ; les frais de livraison suivent le taux principal de la commande.</div>
+    <div class="late" th:if="${invoice.lateIssue}">Facture établie a posteriori.</div>
+</div>
+</body>
+</html>

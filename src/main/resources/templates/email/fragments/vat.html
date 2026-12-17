@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="fr">
+<body>
+<!-- Amount excluding VAT and VAT of an order (docs/invoices.md). Hidden for an order without frozen VAT. -->
+<div th:fragment="vat-summary" th:if="${totalVat != null}" style="margin-top: 10px; font-size: 14px; color: #555555;">
+    <div>Total HT : <span th:text="${#numbers.formatDecimal(totalExclTax, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</span></div>
+    <div th:if="${vatBreakdown == null or #lists.size(vatBreakdown) le 1}">TVA : <span th:text="${#numbers.formatDecimal(totalVat, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</span></div>
+    <th:block th:if="${vatBreakdown != null and #lists.size(vatBreakdown) gt 1}">
+        <div th:each="vat : ${vatBreakdown}">TVA <span th:text="${#numbers.formatDecimal(vat.rate, 1, 'WHITESPACE', 2, 'COMMA')} + ' %'">20,00 %</span> :
+            <span th:text="${#numbers.formatDecimal(vat.vatAmount, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</span></div>
+        <div>TVA totale : <span th:text="${#numbers.formatDecimal(totalVat, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</span></div>
+    </th:block>
+</div>
+</body>
+</html>
