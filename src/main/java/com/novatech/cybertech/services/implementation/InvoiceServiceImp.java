@@ -5,16 +5,14 @@ import com.novatech.cybertech.dto.data.InvoicePdf;
 import com.novatech.cybertech.dto.response.invoice.InvoiceResponseDto;
 import com.novatech.cybertech.entities.InvoiceEntity;
 import com.novatech.cybertech.entities.OrderEntity;
-import com.novatech.cybertech.entities.enums.DocumentSeries;
 import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.events.InvoiceIssuedEvent;
 import com.novatech.cybertech.exceptions.InvoiceNotFoundException;
-import com.novatech.cybertech.exceptions.InvoicePdfNotReadyException;
 import com.novatech.cybertech.mappers.entity.InvoiceMapper;
 import com.novatech.cybertech.repositories.InvoiceRepository;
-import com.novatech.cybertech.services.core.DocumentNumberService;
 import com.novatech.cybertech.services.core.InvoiceService;
-import com.novatech.cybertech.services.core.S3Service;
+import com.novatech.cybertech.services.core.InvoicePdfService;
+import com.novatech.cybertech.utils.DocumentNumberUtils;
 import com.novatech.cybertech.utils.InvoiceSnapshotUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,20 +39,28 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class InvoiceServiceImp implements InvoiceService {
 
-    private static final String PDF_EXTENSION = ".pdf";
     private static final LocalDateTime EARLIEST = LocalDateTime.of(1970, 1, 1, 0, 0);
     private static final LocalDateTime LATEST = LocalDateTime.of(9999, 1, 1, 0, 0);
 
     private final InvoiceRepository invoiceRepository;
-    private final DocumentNumberService documentNumberService;
     private final InvoiceProperties invoiceProperties;
     private final InvoiceMapper invoiceMapper;
-    private final S3Service s3Service;
+    private final InvoicePdfService invoicePdfService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public InvoiceEntity issueForOrder(final OrderEntity order) {
+        return issue(order, false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public InvoiceEntity issueLateForOrder(final OrderEntity order) {
+        return issue(order, true);
+    }
+
+    private InvoiceEntity issue(final OrderEntity order, final boolean lateIssue) {
         final Optional<InvoiceEntity> existing = invoiceRepository.findByOrder_Id(order.getId());
         if (existing.isPresent()) {
             log.info("Order {} already has invoice {}", order.getUuid(), existing.get().getNumber());
@@ -63,7 +69,7 @@ public class InvoiceServiceImp implements InvoiceService {
         final LocalDateTime issuedAt = LocalDateTime.now();
         final List<VatBreakdownLine> vatBreakdown = InvoiceSnapshotUtils.vatBreakdownOf(order);
         final InvoiceEntity draft = InvoiceEntity.builder()
-                .number(documentNumberService.nextNumber(DocumentSeries.INVOICE, issuedAt.getYear()))
+                .number(DocumentNumberUtils.provisionalNumber())
                 .issuedAt(issuedAt)
                 .order(order)
                 .orderUuid(order.getUuid())
@@ -79,9 +85,11 @@ public class InvoiceServiceImp implements InvoiceService {
                 .currency(order.getTotalAmount().getCurrencyCode().name())
                 .vatBreakdown(vatBreakdown)
                 .paidAt(order.getPaidAt())
-                .lateIssue(false)
+                .lateIssue(lateIssue)
                 .build();
+        // IDENTITY id: the insert happens here, then the number (built from the id) is updated.
         final InvoiceEntity invoice = invoiceRepository.save(draft);
+        invoice.setNumber(DocumentNumberUtils.numberOf(invoice));
         order.setInvoiceUuid(invoice.getUuid());
         order.setInvoiceNumber(invoice.getNumber());
         eventPublisher.publishEvent(new InvoiceIssuedEvent(invoice.getUuid()));
@@ -112,10 +120,6 @@ public class InvoiceServiceImp implements InvoiceService {
                 .filter(found -> admin || invoiceRepository.findOwnerKeycloakId(invoiceUuid)
                         .map(owner -> owner.equals(keycloakId)).orElse(false))
                 .orElseThrow(() -> new InvoiceNotFoundException("Invoice " + invoiceUuid + " not found"));
-        if (invoice.getPdfKey() == null) {
-            throw new InvoicePdfNotReadyException("The PDF of invoice " + invoice.getNumber() + " is not ready yet");
-        }
-        return new InvoicePdf(invoice.getNumber() + PDF_EXTENSION,
-                s3Service.getObject(invoiceProperties.getBucket(), invoice.getPdfKey()));
+        return invoicePdfService.download(invoice);
     }
 }

@@ -1,5 +1,8 @@
 package com.novatech.cybertech.utils;
 
+import org.springframework.test.util.ReflectionTestUtils;
+import com.novatech.cybertech.dto.data.ReturnRefundLineAmount;
+import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.config.InvoiceProperties;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.OrderItemEntity;
@@ -158,5 +161,43 @@ class InvoiceSnapshotUtilsTest {
         assertThat(InvoiceSnapshotUtils.sellerOf(seller)).isEqualTo(new InvoiceSeller("CyberTech SAS", "SAS au capital de 50 000 €",
                 "12 rue de l'Innovation", "75011", "Paris", "France", "912 345 678", "RCS Paris 912 345 678",
                 "FR74912345678", "facturation@cybertech.local"));
+    }
+
+    @Test
+    @DisplayName("credit note lines: each returned line at its refunded amount, then the refunded shipping at the main rate")
+    void creditNoteLines() {
+        final OrderItemEntity laptop = item("Laptop", "1200.00", 2, "20.00");
+        final OrderItemEntity book = item("Livre", "10.55", 1, "5.50");
+        ReflectionTestUtils.setField(laptop, "id", 1L);
+        ReflectionTestUtils.setField(book, "id", 2L);
+        final OrderEntity order = order(List.of(laptop, book), "6.00");
+        final ReturnRefund refund = new ReturnRefund(new BigDecimal("1206.55"), new BigDecimal("1200.55"), new BigDecimal("6.00"),
+                true, null, List.of(new ReturnRefundLineAmount(1L, 1, new BigDecimal("1190.00")),
+                new ReturnRefundLineAmount(2L, 1, new BigDecimal("10.55"))));
+
+        assertThat(InvoiceSnapshotUtils.creditNoteLinesOf(order, refund)).containsExactly(
+                new InvoiceLine("Laptop", 1, new BigDecimal("991.67"), new BigDecimal("1190.00"), new BigDecimal("20.00"),
+                        new BigDecimal("991.67"), new BigDecimal("1190.00")),
+                new InvoiceLine("Livre", 1, new BigDecimal("10.00"), new BigDecimal("10.55"), new BigDecimal("5.50"),
+                        new BigDecimal("10.00"), new BigDecimal("10.55")),
+                new InvoiceLine("Livraison DHL STANDARD", 1, new BigDecimal("5.00"), new BigDecimal("6.00"), new BigDecimal("20.00"),
+                        new BigDecimal("5.00"), new BigDecimal("6.00")));
+    }
+
+    @Test
+    @DisplayName("credit note of a partial return: no shipping line; unit price = refunded amount / quantity")
+    void creditNoteLinesPartial() {
+        final OrderItemEntity mouse = item("Souris", "20.00", 3, "20.00");
+        ReflectionTestUtils.setField(mouse, "id", 5L);
+        final ReturnRefund refund = new ReturnRefund(new BigDecimal("39.99"), new BigDecimal("39.99"), BigDecimal.ZERO,
+                false, null, List.of(new ReturnRefundLineAmount(5L, 2, new BigDecimal("39.99"))));
+
+        assertThat(InvoiceSnapshotUtils.creditNoteLinesOf(order(List.of(mouse), "6.00"), refund)).singleElement()
+                .satisfies(line -> {
+                    assertThat(line.quantity()).isEqualTo(2);
+                    assertThat(line.unitPriceInclTax()).isEqualByComparingTo("20.00");
+                    assertThat(line.totalInclTax()).isEqualByComparingTo("39.99");
+                    assertThat(line.totalExclTax()).isEqualByComparingTo("33.33");
+                });
     }
 }

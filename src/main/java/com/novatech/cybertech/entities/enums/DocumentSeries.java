@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Numbering series of the accounting documents. Each series restarts every year:
- * {@code FA-2026-000001}, {@code AV-2026-000001} (see {@code DocumentNumberService}).
+ * {@code FA-2026-000042}, {@code AV-2026-000007} (see {@code DocumentNumberUtils}).
  */
 @Getter
 @RequiredArgsConstructor

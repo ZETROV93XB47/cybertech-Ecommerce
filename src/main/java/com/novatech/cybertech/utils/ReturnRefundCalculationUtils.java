@@ -1,12 +1,14 @@
 package com.novatech.cybertech.utils;
 
 import com.novatech.cybertech.dto.data.ReturnRefund;
+import com.novatech.cybertech.dto.data.ReturnRefundLineAmount;
 import com.novatech.cybertech.dto.data.ReturnRefundLine;
 import com.novatech.cybertech.dto.data.VatSummary;
 import com.novatech.cybertech.dto.request.order.OrderItemPriceDto;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -57,10 +59,9 @@ public final class ReturnRefundCalculationUtils {
     public static ReturnRefund compute(final List<ReturnRefundLine> lines, final BigDecimal discountAmount,
                                        final BigDecimal shippingCost, final BigDecimal remainingNetPaid) {
         final Map<ReturnRefundLine, BigDecimal> netByLine = allocateDiscount(lines, orZero(discountAmount));
-        final BigDecimal productsComputed = lines.stream()
-                .filter(line -> line.returnedQuantity() > 0)
-                .map(line -> refundOfLine(line, netByLine.get(line)))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        final List<ReturnRefundLine> returned = lines.stream().filter(line -> line.returnedQuantity() > 0).toList();
+        final List<BigDecimal> computedByLine = returned.stream().map(line -> refundOfLine(line, netByLine.get(line))).toList();
+        final BigDecimal productsComputed = computedByLine.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         final boolean totalReturn = !lines.isEmpty() && lines.stream()
                 .allMatch(line -> line.alreadySettledQuantity() + line.returnedQuantity() >= line.orderedQuantity());
         final BigDecimal remaining = orZero(remainingNetPaid).max(BigDecimal.ZERO);
@@ -85,7 +86,37 @@ public final class ReturnRefundCalculationUtils {
                         .build())
                 .toList();
         final VatSummary vat = VatCalculationUtils.compute(returnedUnits, productsAmount, shippingAmount);
-        return new ReturnRefund(scaled(refundAmount), scaled(productsAmount), scaled(shippingAmount), totalReturn, vat);
+        return new ReturnRefund(scaled(refundAmount), scaled(productsAmount), scaled(shippingAmount), totalReturn, vat,
+                lineAmounts(returned, computedByLine, scaled(productsAmount)));
+    }
+
+    /**
+     * {@code productsAmount} split over the returned lines. Equal to each line's computed refund
+     * unless the cap or a total return changed the sum: then pro rata to the computed amounts, the
+     * last line taking the remainder, so the lines always add up to {@code productsAmount}.
+     */
+    private static List<ReturnRefundLineAmount> lineAmounts(final List<ReturnRefundLine> returned, final List<BigDecimal> computed,
+                                                            final BigDecimal productsAmount) {
+        final BigDecimal computedTotal = computed.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        final List<ReturnRefundLineAmount> amounts = new ArrayList<>();
+        BigDecimal left = productsAmount;
+        // A loop, not a stream: the last line takes what the previous ones left.
+        for (int i = 0; i < returned.size(); i++) {
+            final ReturnRefundLine line = returned.get(i);
+            final boolean last = i == returned.size() - 1;
+            final BigDecimal amount;
+            if (last) {
+                amount = left;
+            } else if (computedTotal.compareTo(productsAmount) == 0) {
+                amount = computed.get(i);
+            } else {
+                amount = computedTotal.signum() == 0 ? BigDecimal.ZERO
+                        : productsAmount.multiply(computed.get(i)).divide(computedTotal, SCALE, RoundingMode.HALF_UP);
+            }
+            left = left.subtract(amount);
+            amounts.add(new ReturnRefundLineAmount(line.lineId(), line.returnedQuantity(), scaled(amount)));
+        }
+        return List.copyOf(amounts);
     }
 
     /** Net amount of each line: its gross minus its share of {@code discount}. */

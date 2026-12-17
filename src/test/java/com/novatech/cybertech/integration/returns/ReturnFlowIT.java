@@ -1,5 +1,9 @@
 package com.novatech.cybertech.integration.returns;
 
+import com.novatech.cybertech.entities.CreditNoteEntity;
+import com.novatech.cybertech.entities.InvoiceEntity;
+import com.novatech.cybertech.repositories.CreditNoteRepository;
+import com.novatech.cybertech.repositories.InvoiceRepository;
 import com.novatech.cybertech.TestcontainersConfiguration;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.data.PaymentAttemptResult;
@@ -142,6 +146,7 @@ class ReturnFlowIT {
     private static final String TRACKING = "$.trackingNumber";
     private static final String DHL_TRACKING_PATTERN = "RET-DHL-[0-9A-F]{12}";
     private static final String INSPECT = ADMIN_RETURNS + "/{uuid}/inspect";
+    private static final String MY_CREDIT_NOTES = "/api/v1/services/credit-notes/mine";
     private static final String AUTO_INSPECT_STEP = "AutoInspectReturnsTasklet";
     private static final String RETRY_REFUNDS_STEP = "RetryReturnRefundsTasklet";
     private static final String DISCOUNT_KEY = "IT-RETURNS";
@@ -156,6 +161,8 @@ class ReturnFlowIT {
     @Autowired private ProductRepository productRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ReturnRequestRepository returnRequestRepository;
+    @Autowired private CreditNoteRepository creditNoteRepository;
+    @Autowired private InvoiceRepository invoiceRepository;
     @Autowired private ReturnRequestService returnRequestService;
     @Autowired private TestDataCleaner testDataCleaner;
     @Autowired private TransactionTemplate transactionTemplate;
@@ -427,6 +434,23 @@ class ReturnFlowIT {
         assertThat(stockOf(mouse)).isEqualTo(mouseStock + 1);
         assertThat(balance()).isZero();
         assertThat(loyaltyTransactionRepository.existsByReturnRequest_Id(accepted.getId())).isTrue();
+        // Credit note issued at the acceptance; the order shipped before invoices existed gets a late invoice first.
+        final InvoiceEntity lateInvoice = invoiceRepository.findByOrder_Id(order.getId()).orElseThrow();
+        assertThat(lateInvoice.isLateIssue()).isTrue();
+        final CreditNoteEntity creditNote = creditNoteRepository.findByReturnRequest_Id(accepted.getId()).orElseThrow();
+        assertThat(creditNote.getNumber()).isEqualTo("AV-%d-%06d".formatted(creditNote.getIssuedAt().getYear(), creditNote.getId()));
+        assertThat(creditNote.getInvoiceNumber()).isEqualTo(lateInvoice.getNumber());
+        assertThat(creditNote.getTotalInclTax()).isEqualByComparingTo("1010.00");
+        assertThat(creditNote.getTotalExclTax().add(creditNote.getTotalVat())).isEqualByComparingTo("1010.00");
+        assertThat(creditNote.getLines()).hasSize(3);
+        assertThat(creditNote.getLines().stream().map(line -> line.totalInclTax()).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("1010.00");
+        assertThat(accepted.getCreditNoteNumber()).isEqualTo(creditNote.getNumber());
+        mockMvc.perform(get(MY_CREDIT_NOTES).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].number").value(creditNote.getNumber()))
+                .andExpect(jsonPath("$.content[0].invoiceNumber").value(lateInvoice.getNumber()))
+                .andExpect(jsonPath("$.content[0].returnUuid").value(returnUuid.toString()));
 
         confirmRefundWebhook(order);
 
@@ -439,7 +463,9 @@ class ReturnFlowIT {
                 .andExpect(jsonPath("$.items[*].restocked").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(true))))
                 .andExpect(jsonPath("$.inspectedAt").isNotEmpty())
                 .andExpect(jsonPath("$.acceptedAt").isNotEmpty())
-                .andExpect(jsonPath("$.refundedAt").isNotEmpty());
+                .andExpect(jsonPath("$.refundedAt").isNotEmpty())
+                .andExpect(jsonPath("$.creditNoteNumber").value(creditNote.getNumber()))
+                .andExpect(jsonPath("$.creditNoteUuid").value(creditNote.getUuid().toString()));
         final OrderEntity returned = orderRepository.findByUuid(order.getUuid()).orElseThrow();
         assertThat(returned.getStatus()).isEqualTo(OrderStatus.RETURNED);
         assertThat(returned.getReturnedAmount()).isEqualByComparingTo("1010.00");
@@ -468,7 +494,16 @@ class ReturnFlowIT {
                 .andExpect(hasStatus(ReturnStatus.ACCEPTED))
                 .andExpect(jsonPath("$.refundAmount").value(500.0))
                 .andExpect(jsonPath("$.totalReturn").value(false))
-                .andExpect(jsonPath("$.items[0].restocked").value(false));
+                .andExpect(jsonPath("$.items[0].restocked").value(false))
+                .andExpect(jsonPath("$.creditNoteNumber").isNotEmpty());
+        // Partial return: one line (the laptop), no shipping line.
+        final CreditNoteEntity creditNote = creditNoteRepository.findByReturnRequest_Id(
+                returnRequestRepository.findByUuid(returnUuid).orElseThrow().getId()).orElseThrow();
+        assertThat(creditNote.getLines()).singleElement().satisfies(line -> {
+            assertThat(line.quantity()).isEqualTo(1);
+            assertThat(line.totalInclTax()).isEqualByComparingTo("500.00");
+        });
+        assertThat(creditNote.getTotalInclTax()).isEqualByComparingTo("500.00");
         // Inspecting twice is refused.
         mockMvc.perform(post(INSPECT, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf())
                         .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)

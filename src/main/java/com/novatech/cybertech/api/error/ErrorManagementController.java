@@ -579,4 +579,11 @@ public class ErrorManagementController {
         final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INVOICE_PDF_NOT_READY);
         return new ResponseEntity<>(errorResponseDto, INVOICE_PDF_NOT_READY.getResponseStatus());
     }
+
+    /** Maps {@link CreditNoteNotFoundException} to HTTP 404: no credit note with this UUID for the caller. */
+    @ExceptionHandler(CreditNoteNotFoundException.class)
+    public ResponseEntity<ErrorResponseDto> handleCreditNoteNotFoundException(CreditNoteNotFoundException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), CREDIT_NOTE_NOT_FOUND);
+        return new ResponseEntity<>(errorResponseDto, CREDIT_NOTE_NOT_FOUND.getResponseStatus());
+    }
 }

@@ -4,6 +4,7 @@ import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.entities.enums.EmailTemplateType;
 import com.novatech.cybertech.services.core.AbstractNotification;
+import com.novatech.cybertech.utils.NotificationVatUtils;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -23,6 +24,7 @@ public abstract class ReturnNotification extends AbstractNotification {
     private static final String CARRIER_KEY = "carrier";
     private static final String REFUSAL_REASON_KEY = "refusalReason";
     private static final String REFUND_AMOUNT_KEY = "refundAmount";
+    private static final String CREDIT_NOTE_NUMBER_KEY = "creditNoteNumber";
 
     /** The template (and subject) of this return notification. */
     protected abstract EmailTemplateType templateType();
@@ -40,6 +42,8 @@ public abstract class ReturnNotification extends AbstractNotification {
         variables.put(CARRIER_KEY, payload.getCarrier());
         variables.put(REFUSAL_REASON_KEY, payload.getRefusalReason());
         variables.put(REFUND_AMOUNT_KEY, payload.getRefundAmount());
-        context.setTemplateVariables(variables);
+        variables.put(CREDIT_NOTE_NUMBER_KEY, payload.getCreditNoteNumber());
+        context.setTemplateVariables(NotificationVatUtils.withVat(variables, payload.getTotalExclTax(), payload.getTotalVat(),
+                payload.getVatBreakdown()));
     }
 }

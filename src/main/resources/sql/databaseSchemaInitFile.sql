@@ -717,15 +717,6 @@ ALTER TABLE orderTable
     ADD COLUMN invoiceUuid   BINARY(16)  NULL,  -- invoice issued at shipping (denormalized, no inverse @OneToOne)
     ADD COLUMN invoiceNumber VARCHAR(32) NULL;
 
--- Gapless numbering per series and year: one row per key ("FA-2026", "AV-2026"), locked FOR UPDATE.
-CREATE TABLE documentSequenceTable
-(
-    sequenceKey VARCHAR(32) NOT NULL,
-    nextValue   BIGINT      NOT NULL,
-    PRIMARY KEY (sequenceKey)
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4;
-
 -- Invoice: frozen snapshot of the order at shipping time, never updated except for its PDF columns.
 CREATE TABLE invoiceTable
 (
@@ -735,7 +726,7 @@ CREATE TABLE invoiceTable
     createdAt      DATETIME(6)    NOT NULL,
     updatedAt      DATETIME(6),
 
-    number         VARCHAR(32)    NOT NULL,
+    number         VARCHAR(32)    NOT NULL,   -- FA-<year>-<id on 6 digits>, set right after the insert
     issuedAt       DATETIME(6)    NOT NULL,
     orderId        BIGINT         NOT NULL,
     orderUuid      BINARY(16)     NOT NULL,
@@ -761,5 +752,49 @@ CREATE TABLE invoiceTable
     INDEX idx_invoice_issued_at (issuedAt),
     INDEX idx_invoice_pdf_missing (pdfKey, issuedAt),
     CONSTRAINT fk_invoice_order FOREIGN KEY (orderId) REFERENCES orderTable (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;
+
+-- 2026-12-17 — Credit notes (docs/invoices.md, TVA 2/2 lot B): one per accepted return.
+ALTER TABLE returnRequestTable
+    ADD COLUMN creditNoteUuid   BINARY(16)  NULL,
+    ADD COLUMN creditNoteNumber VARCHAR(32) NULL;
+
+CREATE TABLE creditNoteTable
+(
+    id              BIGINT         NOT NULL AUTO_INCREMENT,
+    uuid            BINARY(16)     NOT NULL UNIQUE,
+    version         BIGINT         NOT NULL,
+    createdAt       DATETIME(6)    NOT NULL,
+    updatedAt       DATETIME(6),
+
+    number          VARCHAR(32)    NOT NULL,   -- AV-<year>-<id on 6 digits>, set right after the insert
+    issuedAt        DATETIME(6)    NOT NULL,
+    invoiceId       BIGINT         NOT NULL,
+    invoiceNumber   VARCHAR(32)    NOT NULL,
+    returnRequestId BIGINT         NOT NULL,
+    returnUuid      BINARY(16)     NOT NULL,
+    orderUuid       BINARY(16)     NOT NULL,
+    orderDate       DATETIME(6)    NOT NULL,
+    seller          JSON           NOT NULL,
+    buyer           JSON           NOT NULL,
+    invoiceLines    JSON           NOT NULL,
+    discountLabel   VARCHAR(255),
+    discountAmount  DECIMAL(19, 2) NOT NULL,
+    totalExclTax    DECIMAL(19, 2) NOT NULL,
+    totalVat        DECIMAL(19, 2) NOT NULL,
+    totalInclTax    DECIMAL(19, 2) NOT NULL,
+    currency        VARCHAR(3)     NOT NULL,
+    vatBreakdown    JSON           NOT NULL,
+    pdfKey          VARCHAR(255),
+    pdfSha256       VARCHAR(64),
+    pdfGeneratedAt  DATETIME(6),
+    PRIMARY KEY (id),
+    CONSTRAINT uk_credit_note_number UNIQUE (number),
+    CONSTRAINT uk_credit_note_return_request UNIQUE (returnRequestId),
+    INDEX idx_credit_note_issued_at (issuedAt),
+    INDEX idx_credit_note_pdf_missing (pdfKey, issuedAt),
+    CONSTRAINT fk_credit_note_invoice FOREIGN KEY (invoiceId) REFERENCES invoiceTable (id) ON DELETE CASCADE,
+    CONSTRAINT fk_credit_note_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;

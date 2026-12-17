@@ -74,7 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@DisplayName("InvoiceFlowIT — invoice at shipping, PDF, owner-only download, gapless numbers")
+@DisplayName("InvoiceFlowIT — invoice at shipping, PDF, owner-only download, numbers from the id")
 class InvoiceFlowIT {
 
     private static final String SHIP_STEP = "ShipAllAwaitingShippingOrdersTasklet";
@@ -116,9 +116,9 @@ class InvoiceFlowIT {
 
         final OrderEntity shipped = orderRepository.findByUuid(orderUuid).orElseThrow();
         assertThat(shipped.getStatus()).isEqualTo(OrderStatus.SHIPPED);
-        final String number = "FA-%d-000001".formatted(LocalDate.now().getYear());
-        assertThat(shipped.getInvoiceNumber()).isEqualTo(number);
         final InvoiceEntity invoice = invoiceRepository.findByUuid(shipped.getInvoiceUuid()).orElseThrow();
+        final String number = "FA-%d-%06d".formatted(LocalDate.now().getYear(), invoice.getId());
+        assertThat(shipped.getInvoiceNumber()).isEqualTo(number);
         assertThat(invoice.getNumber()).isEqualTo(number);
         assertThat(invoice.getTotalInclTax()).isEqualByComparingTo("520.00");
         assertThat(invoice.getTotalExclTax()).isEqualByComparingTo("433.33");
@@ -153,8 +153,8 @@ class InvoiceFlowIT {
     }
 
     @Test
-    @DisplayName("three orders shipped in one run: numbers 1, 2, 3 without gap, all listed by the admin")
-    void numbersAreGapless() throws Exception {
+    @DisplayName("three orders shipped in one run: each number is FA-<year>-<invoice id>, all listed by the admin")
+    void numbersFollowTheIds() throws Exception {
         final UserEntity owner = seedUser();
         seedPaidOrder(owner);
         seedPaidOrder(owner);
@@ -163,9 +163,8 @@ class InvoiceFlowIT {
         assertStepCompleted(runShipStep());
 
         final int year = LocalDate.now().getYear();
-        assertThat(invoiceRepository.findAll()).extracting(InvoiceEntity::getNumber)
-                .containsExactlyInAnyOrder("FA-%d-000001".formatted(year), "FA-%d-000002".formatted(year),
-                        "FA-%d-000003".formatted(year));
+        assertThat(invoiceRepository.findAll()).hasSize(3)
+                .allSatisfy(invoice -> assertThat(invoice.getNumber()).isEqualTo("FA-%d-%06d".formatted(year, invoice.getId())));
         mockMvc.perform(get(ADMIN_INVOICES).with(jwtAdmin("kc-admin")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(3));

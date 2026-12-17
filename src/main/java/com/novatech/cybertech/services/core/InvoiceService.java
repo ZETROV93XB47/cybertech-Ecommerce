@@ -18,10 +18,17 @@ public interface InvoiceService {
     /**
      * Issues the invoice of {@code order} (its number, a copy of everything printed) and stamps
      * {@code invoiceUuid} / {@code invoiceNumber} on the order. Runs in the caller's transaction
-     * (the shipping one), so the number is given back if it rolls back. Idempotent: returns the
-     * existing invoice when the order already has one. The PDF follows after commit.
+     * (the shipping one). Idempotent: returns the existing invoice when the order already has one.
+     * The PDF follows after commit.
      */
     InvoiceEntity issueForOrder(OrderEntity order);
+
+    /**
+     * Same as {@link #issueForOrder}, for an order shipped before invoices existed: the invoice
+     * is dated today and says it was issued afterwards ({@code lateIssue}). Used when a return of
+     * such an order is accepted, so that its credit note has an invoice to correct.
+     */
+    InvoiceEntity issueLateForOrder(OrderEntity order);
 
     /** The caller's invoices. */
     Page<InvoiceResponseDto> findMine(String keycloakId, Pageable pageable);

@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.OrderItemEntity;
@@ -25,6 +26,7 @@ import com.novatech.cybertech.mappers.entity.ReturnRequestMapper;
 import com.novatech.cybertech.mappers.entity.ReturnRequestMapperImpl;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ReturnRequestRepository;
+import com.novatech.cybertech.services.core.CreditNoteService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.services.core.StockService;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +77,7 @@ class ReturnSettlementTransactionalDelegateImpTest {
     @Spy private ReturnRequestMapper returnRequestMapper = new ReturnRequestMapperImpl();
     @Mock private StockService stockService;
     @Mock private LoyaltyService loyaltyService;
+    @Mock private CreditNoteService creditNoteService;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
@@ -124,6 +127,14 @@ class ReturnSettlementTransactionalDelegateImpTest {
         verify(loyaltyService).removeReturnedPoints(eq(returnRequest), eq(BigDecimal.ZERO));
         verify(loyaltyService, never()).restoreRedeemedPoints(any());
         assertThat(publishedEvent()).isInstanceOf(ReturnAcceptedEvent.class);
+        // Credit note in the same transaction, with the refund frozen on the return, split per line.
+        final ArgumentCaptor<ReturnRefund> refund = ArgumentCaptor.forClass(ReturnRefund.class);
+        verify(creditNoteService).issueForReturn(eq(order), eq(returnRequest), refund.capture());
+        assertThat(refund.getValue().refundAmount()).isEqualByComparingTo("500.00");
+        assertThat(refund.getValue().lines()).singleElement().satisfies(line -> {
+            assertThat(line.quantity()).isEqualTo(1);
+            assertThat(line.amountInclTax()).isEqualByComparingTo("500.00");
+        });
     }
 
     @ParameterizedTest
@@ -185,6 +196,7 @@ class ReturnSettlementTransactionalDelegateImpTest {
         final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1));
 
         final ReturnRequestResponseDto response = inspect(returnRequest, ReturnInspectionDecision.REFUSE, "  scratched  ");
+        verifyNoInteractions(creditNoteService);
 
         assertThat(response.getStatus()).isEqualTo(ReturnStatus.REFUSED_AFTER_INSPECTION);
         assertThat(response.getRefusalReason()).isEqualTo("scratched");

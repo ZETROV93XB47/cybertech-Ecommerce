@@ -5,7 +5,9 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -30,4 +32,10 @@ public class ReturnNotificationPayload implements NotificationPayload {
     private String refusalReason;
     /** RETURN_REFUNDED: amount refunded, VAT included. */
     private BigDecimal refundAmount;
+    /** VAT of the refund (frozen at the acceptance); null before it. */
+    private BigDecimal totalExclTax;
+    private BigDecimal totalVat;
+    private List<VatBreakdownLine> vatBreakdown;
+    /** Credit note issued at the acceptance; null before it. */
+    private String creditNoteNumber;
 }

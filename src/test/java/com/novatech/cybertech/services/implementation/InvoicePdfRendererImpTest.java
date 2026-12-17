@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.fixtures.builders.CreditNoteEntityBuilder;
 import com.novatech.cybertech.entities.InvoiceEntity;
 import com.novatech.cybertech.fixtures.builders.InvoiceEntityBuilder;
 import org.apache.pdfbox.Loader;
@@ -82,5 +83,18 @@ class InvoicePdfRendererImpTest {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             return new PDFTextStripper().getText(document);
         }
+    }
+
+    @Test
+    @DisplayName("credit note: its number, the corrected invoice, the return, the refunded lines and totals, no payment note")
+    void printsACreditNote() throws IOException {
+        final String text = textOf(renderer.render(CreditNoteEntityBuilder.aValidCreditNote()));
+
+        assertThat(text).contains("Avoir AV-2026-000007", "20/12/2026", "Facture d'origine", "FA-2026-000042",
+                "66666666-7777-8888-9999-000000000000", "11111111-2222-3333-4444-555555555555");
+        assertThat(text).contains("CyberTech SAS", "SIREN 912 345 678", "Hélène Dupré");
+        assertThat(text).contains("Lenovo ThinkBook 14 — édition spéciale", "1 000,00 €", "1 200,00 €", "20,00 %");
+        assertThat(text).contains("Total TTC remboursé", "Avoir sur la facture FA-2026-000042");
+        assertThat(text).doesNotContain("Remise", "acquittée");
     }
 }

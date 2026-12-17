@@ -8,14 +8,17 @@ import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 import org.hibernate.annotations.Type;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * A customer's request to send back some (or all) units of a delivered order. Each line is a
@@ -140,6 +143,14 @@ public class ReturnRequestEntity extends BaseEntity<Long> {
     /** Refund confirmed by Stripe ({@code charge.refunded}). */
     @Column(name = "refundedAt")
     private LocalDateTime refundedAt;
+
+    /** Credit note issued at the acceptance (docs/invoices.md); denormalized, no inverse relation. */
+    @JdbcTypeCode(SqlTypes.UUID)
+    @Column(name = "creditNoteUuid")
+    private UUID creditNoteUuid;
+
+    @Column(name = "creditNoteNumber", length = 32)
+    private String creditNoteNumber;
 
     @Builder.Default
     @OneToMany(mappedBy = "returnRequest", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

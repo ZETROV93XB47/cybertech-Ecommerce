@@ -41,6 +41,7 @@ public class CyberTechAppConstants {
     public static final String RETURN_REQUEST_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/returns";
     public static final String INVOICE_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/invoices";
     public static final String INVOICE_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/invoices";
+    public static final String CREDIT_NOTE_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/credit-notes";
 
     /**
      * Reserved {@code discountKey} meaning "no discount applied" — the only campaign

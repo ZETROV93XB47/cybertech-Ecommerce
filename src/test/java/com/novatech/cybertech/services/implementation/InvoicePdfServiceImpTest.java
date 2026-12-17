@@ -1,9 +1,15 @@
 package com.novatech.cybertech.services.implementation;
 
 import com.novatech.cybertech.config.InvoiceProperties;
+import com.novatech.cybertech.dto.data.InvoicePdf;
+import com.novatech.cybertech.entities.CreditNoteEntity;
 import com.novatech.cybertech.entities.InvoiceEntity;
+import com.novatech.cybertech.exceptions.CreditNoteNotFoundException;
 import com.novatech.cybertech.exceptions.InvoiceNotFoundException;
+import com.novatech.cybertech.exceptions.InvoicePdfNotReadyException;
+import com.novatech.cybertech.fixtures.builders.CreditNoteEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.InvoiceEntityBuilder;
+import com.novatech.cybertech.repositories.CreditNoteRepository;
 import com.novatech.cybertech.repositories.InvoiceRepository;
 import com.novatech.cybertech.services.core.InvoicePdfRenderer;
 import com.novatech.cybertech.services.core.S3Service;
@@ -34,6 +40,7 @@ class InvoicePdfServiceImpTest {
     private static final byte[] PDF = "%PDF-1.7 test".getBytes(StandardCharsets.US_ASCII);
 
     @Mock private InvoiceRepository invoiceRepository;
+    @Mock private CreditNoteRepository creditNoteRepository;
     @Mock private InvoicePdfRenderer renderer;
     @Mock private S3Service s3Service;
 
@@ -42,7 +49,7 @@ class InvoicePdfServiceImpTest {
 
     @BeforeEach
     void setUp() {
-        service = new InvoicePdfServiceImp(invoiceRepository, renderer, s3Service, properties);
+        service = new InvoicePdfServiceImp(invoiceRepository, creditNoteRepository, renderer, s3Service, properties);
     }
 
     @Test
@@ -100,5 +107,49 @@ class InvoicePdfServiceImpTest {
         when(invoiceRepository.findByUuid(unknown)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.renderAndStore(unknown)).isInstanceOf(InvoiceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("credit note: stored under its own number, AV-<year>-…")
+    void storesACreditNotePdf() {
+        final CreditNoteEntity creditNote = CreditNoteEntityBuilder.aValidCreditNote();
+        when(creditNoteRepository.findByUuid(creditNote.getUuid())).thenReturn(Optional.of(creditNote));
+        when(renderer.render(creditNote)).thenReturn(PDF);
+
+        assertThat(service.renderAndStoreCreditNote(creditNote.getUuid())).isTrue();
+
+        verify(s3Service).putObject("cybertech-invoices", "invoices/2026/AV-2026-000007.pdf", PDF, "application/pdf");
+        verify(creditNoteRepository).save(creditNote);
+        assertThat(creditNote.getPdfKey()).isEqualTo("invoices/2026/AV-2026-000007.pdf");
+    }
+
+    @Test
+    @DisplayName("unknown credit note: CreditNoteNotFoundException")
+    void unknownCreditNote() {
+        final UUID unknown = UUID.randomUUID();
+        when(creditNoteRepository.findByUuid(unknown)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.renderAndStoreCreditNote(unknown)).isInstanceOf(CreditNoteNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("download: the stored bytes, named after the number")
+    void download() {
+        final InvoiceEntity invoice = InvoiceEntityBuilder.aValidInvoiceBuilder().pdfKey("invoices/2026/FA-2026-000042.pdf").build();
+        when(s3Service.getObject("cybertech-invoices", "invoices/2026/FA-2026-000042.pdf")).thenReturn(PDF);
+
+        final InvoicePdf pdf = service.download(invoice);
+
+        assertThat(pdf.fileName()).isEqualTo("FA-2026-000042.pdf");
+        assertThat(pdf.content()).isEqualTo(PDF);
+    }
+
+    @Test
+    @DisplayName("download before the PDF is stored: 409 INVOICE_PDF_NOT_READY, the bucket is never read")
+    void downloadNotReady() {
+        assertThatThrownBy(() -> service.download(CreditNoteEntityBuilder.aValidCreditNote()))
+                .isInstanceOf(InvoicePdfNotReadyException.class)
+                .hasMessageContaining(CreditNoteEntityBuilder.NUMBER);
+        verifyNoInteractions(s3Service);
     }
 }

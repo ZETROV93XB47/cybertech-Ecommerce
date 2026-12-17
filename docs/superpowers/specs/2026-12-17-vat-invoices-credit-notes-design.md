@@ -62,6 +62,10 @@ transaction** que le document : un rollback rend le numéro, donc pas de trou (u
 `AUTO_INCREMENT` MySQL en laisserait). Le verrou sérialise les émissions d'une même série :
 acceptable au volume du projet.
 
+> **Remplacé (décision du propriétaire, 2026-12-17, lot B)** : numéro = préfixe, année, id en base sur
+> 6 chiffres (`FA-2026-000042`), via `DocumentNumberUtils` ; plus de compteur verrouillé. Unique et
+> croissant, trous acceptés (pas de prod réelle). Voir §10 point 6.
+
 **D3 — L'avoir est émis à l'acceptation du retour (`ACCEPTED`)**, dans la transaction de
 `ReturnSettlementTransactionalDelegate`, pas au remboursement : la décision commerciale est prise
 là, le remboursement Stripe peut être réessayé plus tard. Un avoir reprend les lignes retournées
@@ -253,3 +257,5 @@ Réponses du propriétaire (2026-12-17) :
 3. Identité vendeur : **valeurs fictives inventées**.
 4. D7, pas de PDF joint en v1 : **oui** (évolution décrite sous D7).
 5. Lot C, choix à la demande de retour, validité 12 mois, cumulable : **oui**.
+6. D2 (lot B) : compteur sans trou jugé surdimensionné pour un projet portfolio : **numéro simple tiré
+   de l'id** (`FA-<année>-<id>`, `AV-<année>-<id>`), `documentSequenceTable` supprimée.

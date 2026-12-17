@@ -1,5 +1,6 @@
 package com.novatech.cybertech.listener;
 
+import com.novatech.cybertech.events.CreditNoteIssuedEvent;
 import com.novatech.cybertech.events.InvoiceIssuedEvent;
 import com.novatech.cybertech.services.core.InvoicePdfService;
 import org.junit.jupiter.api.DisplayName;
@@ -39,5 +40,15 @@ class InvoicePdfListenerTest {
         when(invoicePdfService.renderAndStore(invoiceUuid)).thenThrow(new IllegalStateException("S3 down"));
 
         assertThatNoException().isThrownBy(() -> listener.onInvoiceIssued(new InvoiceIssuedEvent(invoiceUuid)));
+    }
+
+    @Test
+    @DisplayName("credit note: renders and stores its PDF; a failure is swallowed too")
+    void creditNote() {
+        final UUID creditNoteUuid = UUID.randomUUID();
+        when(invoicePdfService.renderAndStoreCreditNote(creditNoteUuid)).thenThrow(new IllegalStateException("S3 down"));
+
+        assertThatNoException().isThrownBy(() -> listener.onCreditNoteIssued(new CreditNoteIssuedEvent(creditNoteUuid)));
+        verify(invoicePdfService).renderAndStoreCreditNote(creditNoteUuid);
     }
 }

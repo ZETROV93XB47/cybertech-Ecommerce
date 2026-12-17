@@ -1,5 +1,14 @@
 # Plan
 
+- [x] **Session du 2026-12-17 (suite) — numérotation simplifiée + TVA 2/2, lot B : avoirs** (estimé ~2 h). `mvnw test` 3 302 / 0 échec / 17 ignorés ; `ReturnFlowIT` 11/11, `InvoiceFlowIT` 3/3, `ShipPaidOrdersStepIT` 5/5. Numéro inséré provisoire (UUID) puis remplacé par `FA/AV-<année>-<id>` dans la même transaction.
+  - [x] Numérotation simplifiée (décision du propriétaire) : numéro = préfixe + année + id du document (`FA-2026-000042`), plus de `documentSequenceTable` ni de `DocumentNumberService` ; tests, docs, spec.
+  - [x] `ReturnRefundCalculationUtils` : détail par ligne retournée (TTC après part de remise), somme = `productsAmount` ; tests.
+  - [x] Colonnes communes facture / avoir dans une classe mère ; `CreditNoteEntity` (facture d'origine, retour, lignes, TVA du retour) ; `CreditNoteService.issueForReturn` à l'acceptation (`ReturnSettlementTransactionalDelegateImp`), facture émise d'abord si absente (« établie a posteriori ») ; `ReturnRequestEntity.creditNoteUuid/Number` ; tests.
+  - [x] PDF avoir (`templates/pdf/credit-note.html`), rendu après commit, rattrapage par `INVOICE_PDF_JOB` ; tests.
+  - [x] API : `GET /credit-notes/mine`, `GET /credit-notes/{uuid}/pdf` ; `ReturnRequestResponseDto.creditNoteUuid/creditNoteNumber` ; tests MockMvc.
+  - [x] E-mail `return-refunded` : HT / TVA remboursés + numéro d'avoir ; tests.
+  - [x] `ReturnFlowIT` (avoir à l'acceptation, référence de la facture) ; `mvnw test` vert ; docs, Postman, `progress.md`, commit.
+
 - [x] **Session du 2026-12-17 — TVA 2/2, lot A : factures** (spec `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md`, estimé ~2 h ; e-mails HT/TVA faits aussi). `mvnw test` 3 272 / 0 échec / 17 ignorés ; `InvoiceFlowIT` 3/3, `ShipPaidOrdersStepIT` 5/5. Bug trouvé par l'IT : verrou de trou InnoDB sur la création du compteur de l'année (corrigé) ; colonne `lines` réservée en MySQL → `invoiceLines`.
   - [x] Étape 0 : openhtmltopdf sur Java 26 (dépendance, rendu d'un PDF de test avec `€` et accents).
   - [x] Identité vendeur fictive (`cybertech.invoice.seller.*`, `@ConfigurationProperties`) ; numérotation `DocumentSequenceEntity` + `DocumentNumberService` (verrou, sans trou) + tests.

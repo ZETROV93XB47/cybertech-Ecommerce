@@ -1,6 +1,7 @@
 package com.novatech.cybertech.utils;
 
 import com.novatech.cybertech.config.InvoiceProperties;
+import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.dto.request.order.OrderItemPriceDto;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.OrderItemEntity;
@@ -12,6 +13,7 @@ import com.novatech.cybertech.entities.valueObjects.InvoiceSeller;
 import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -122,15 +124,49 @@ public final class InvoiceSnapshotUtils {
         return VatCalculationUtils.compute(items, order.getTotalAmount().getAmount().subtract(shipping), shipping).breakdown();
     }
 
+    /**
+     * Lines of the credit note of an accepted return: each returned line at its refunded amount
+     * (after its share of the discount, {@link ReturnRefund#lines()}), then the refunded shipping at
+     * the order's main rate. Their amounts add up to {@link ReturnRefund#refundAmount()}.
+     */
+    public static List<InvoiceLine> creditNoteLinesOf(final OrderEntity order, final ReturnRefund refund) {
+        final Map<Long, OrderItemEntity> itemsById = order.getOrderItemEntities().stream()
+                .collect(Collectors.toMap(OrderItemEntity::getId, Function.identity()));
+        final Stream<InvoiceLine> products = refund.lines().stream()
+                .map(line -> {
+                    final OrderItemEntity item = itemsById.get(line.lineId());
+                    return refundedLineOf(designationOf(item), line.quantity(), line.amountInclTax(),
+                            VatCalculationUtils.rateOf(item.getVatRate()));
+                });
+        if (refund.shippingAmount().signum() == 0) {
+            return products.toList();
+        }
+        final InvoiceLine shipping = refundedLineOf(SHIPPING_DESIGNATION.formatted(order.getShippingProvider(), order.getShippingType()),
+                1, refund.shippingAmount(), mainRateOf(order.getOrderItemEntities()));
+        return Stream.concat(products, Stream.of(shipping)).toList();
+    }
+
     /** Σ excluding VAT and Σ VAT of {@code breakdown}. */
     public static BigDecimal sumOf(final List<VatBreakdownLine> breakdown, final Function<VatBreakdownLine, BigDecimal> amount) {
         return breakdown.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static InvoiceLine productLineOf(final OrderItemEntity item) {
-        final String designation = item.getProductName() != null ? item.getProductName()
+        return lineOf(designationOf(item), item.getQuantity(), item.getUnitPrice(), VatCalculationUtils.rateOf(item.getVatRate()));
+    }
+
+    /** Product name frozen at order time, else the product's current name. */
+    private static String designationOf(final OrderItemEntity item) {
+        return item.getProductName() != null ? item.getProductName()
                 : item.getProductEntity() != null ? item.getProductEntity().getName() : null;
-        return lineOf(designation, item.getQuantity(), item.getUnitPrice(), VatCalculationUtils.rateOf(item.getVatRate()));
+    }
+
+    /** Line whose total is given (a refund): the unit price is the total divided by the quantity. */
+    private static InvoiceLine refundedLineOf(final String designation, final int quantity, final BigDecimal totalInclTax,
+                                              final BigDecimal rate) {
+        final BigDecimal unitPriceInclTax = totalInclTax.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
+        return new InvoiceLine(designation, quantity, VatCalculationUtils.taxableAmountOf(unitPriceInclTax, rate),
+                unitPriceInclTax, rate, VatCalculationUtils.taxableAmountOf(totalInclTax, rate), totalInclTax);
     }
 
     private static InvoiceLine lineOf(final String designation, final int quantity, final BigDecimal unitPriceInclTax,

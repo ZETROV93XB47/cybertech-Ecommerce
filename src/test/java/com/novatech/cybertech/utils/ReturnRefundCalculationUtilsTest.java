@@ -2,6 +2,7 @@ package com.novatech.cybertech.utils;
 
 import com.novatech.cybertech.dto.data.ReturnRefund;
 import com.novatech.cybertech.dto.data.ReturnRefundLine;
+import com.novatech.cybertech.dto.data.ReturnRefundLineAmount;
 import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +49,20 @@ class ReturnRefundCalculationUtilsTest {
 
         assertThat(refund.refundAmount()).isEqualByComparingTo("45.00");
         assertThat(refund.totalReturn()).isFalse();
+        assertThat(refund.lines()).containsExactly(new ReturnRefundLineAmount(2L, 1, new BigDecimal("45.00")));
+    }
+
+    @Test
+    void lines_oneAmountPerReturnedLine_afterItsShareOfTheDiscount() {
+        // A 1 x 400 (net 360) and B 2 x 50 (net 90): both returned, A fully, B one unit (45).
+        final ReturnRefund refund = ReturnRefundCalculationUtils.compute(
+                List.of(line(1L, "400.00", 1, 0, 1), line(2L, "50.00", 2, 0, 1)),
+                new BigDecimal("50.00"), new BigDecimal("10.00"), new BigDecimal("460.00"));
+
+        assertThat(refund.lines()).containsExactly(
+                new ReturnRefundLineAmount(1L, 1, new BigDecimal("360.00")),
+                new ReturnRefundLineAmount(2L, 1, new BigDecimal("45.00")));
+        assertLinesAddUp(refund);
     }
 
     @Test
@@ -101,6 +116,20 @@ class ReturnRefundCalculationUtilsTest {
 
         assertThat(refund.refundAmount()).isEqualByComparingTo("60.00");
         assertThat(refund.totalReturn()).isFalse();
+        // Capped: the computed 100 of line 1 becomes the 60 still paid.
+        assertThat(refund.lines()).containsExactly(new ReturnRefundLineAmount(1L, 1, new BigDecimal("60.00")));
+    }
+
+    @Test
+    void lines_cappedRefund_isSplitProRata_theLastLineTakingTheRemainder() {
+        // Computed 100 + 50 = 150, only 100 left paid: 100 * 100 / 150 = 66.67, then 33.33.
+        final ReturnRefund refund = ReturnRefundCalculationUtils.compute(
+                List.of(line(1L, "100.00", 2, 0, 1), line(2L, "50.00", 2, 0, 1)), null, null, new BigDecimal("100.00"));
+
+        assertThat(refund.lines()).containsExactly(
+                new ReturnRefundLineAmount(1L, 1, new BigDecimal("66.67")),
+                new ReturnRefundLineAmount(2L, 1, new BigDecimal("33.33")));
+        assertVatAddsUp(refund);
     }
 
     @Test
@@ -112,6 +141,7 @@ class ReturnRefundCalculationUtilsTest {
         assertThat(refund.refundAmount()).isEqualByComparingTo("150.00");
         assertThat(refund.shippingAmount()).isEqualByComparingTo("5.00");
         assertThat(refund.productsAmount()).isEqualByComparingTo("145.00");
+        assertLinesAddUp(refund);
     }
 
     @Test
@@ -143,5 +173,12 @@ class ReturnRefundCalculationUtilsTest {
         assertThat(refund.vat().totalExclTax().add(refund.vat().totalVat())).isEqualByComparingTo(refund.refundAmount());
         assertThat(refund.vat().breakdown().stream().map(VatBreakdownLine::amountInclTax).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .isEqualByComparingTo(refund.refundAmount());
+        assertLinesAddUp(refund);
+    }
+
+    /** The credit note lines (per returned line) add up exactly to the products part of the refund. */
+    private static void assertLinesAddUp(final ReturnRefund refund) {
+        assertThat(refund.lines().stream().map(ReturnRefundLineAmount::amountInclTax).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(refund.productsAmount());
     }
 }

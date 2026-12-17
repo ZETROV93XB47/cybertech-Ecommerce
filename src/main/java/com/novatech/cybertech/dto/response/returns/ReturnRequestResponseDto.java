@@ -63,4 +63,8 @@ public class ReturnRequestResponseDto {
     private List<VatBreakdownDto> vatBreakdown;
     @Schema(description = "Stripe confirmed the refund", types = {"string", "null"})
     private LocalDateTime refundedAt;
+    @Schema(description = "Credit note issued at the acceptance (GET /credit-notes/{uuid}/pdf); null before ACCEPTED", nullable = true)
+    private UUID creditNoteUuid;
+    @Schema(description = "Number of the credit note; null before ACCEPTED", example = "AV-2026-000001", nullable = true)
+    private String creditNoteNumber;
 }

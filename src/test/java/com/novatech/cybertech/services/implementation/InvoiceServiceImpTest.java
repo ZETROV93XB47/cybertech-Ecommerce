@@ -6,20 +6,17 @@ import com.novatech.cybertech.dto.response.invoice.InvoiceResponseDto;
 import com.novatech.cybertech.entities.InvoiceEntity;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.OrderItemEntity;
-import com.novatech.cybertech.entities.enums.DocumentSeries;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.entities.valueObjects.Money;
 import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import com.novatech.cybertech.events.InvoiceIssuedEvent;
 import com.novatech.cybertech.exceptions.InvoiceNotFoundException;
-import com.novatech.cybertech.exceptions.InvoicePdfNotReadyException;
 import com.novatech.cybertech.fixtures.builders.InvoiceEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.mappers.entity.InvoiceMapper;
+import com.novatech.cybertech.services.core.InvoicePdfService;
 import com.novatech.cybertech.repositories.InvoiceRepository;
-import com.novatech.cybertech.services.core.DocumentNumberService;
-import com.novatech.cybertech.services.core.S3Service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -33,6 +30,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -45,7 +43,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,13 +53,12 @@ import static org.mockito.Mockito.when;
 class InvoiceServiceImpTest {
 
     private static final String KEYCLOAK_ID = "kc-owner";
-    private static final String NUMBER = "FA-2026-000007";
+    private static final String NUMBER = "FA-%d-000007".formatted(LocalDate.now().getYear());
     private static final Pageable PAGE = PageRequest.of(0, 20);
 
     @Mock private InvoiceRepository invoiceRepository;
-    @Mock private DocumentNumberService documentNumberService;
     @Mock private InvoiceMapper invoiceMapper;
-    @Mock private S3Service s3Service;
+    @Mock private InvoicePdfService invoicePdfService;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     private final InvoiceProperties properties = new InvoiceProperties();
@@ -70,7 +66,7 @@ class InvoiceServiceImpTest {
 
     @BeforeEach
     void setUp() {
-        service = new InvoiceServiceImp(invoiceRepository, documentNumberService, properties, invoiceMapper, s3Service, eventPublisher);
+        service = new InvoiceServiceImp(invoiceRepository, properties, invoiceMapper, invoicePdfService, eventPublisher);
     }
 
     private static OrderEntity shippedOrder() {
@@ -99,16 +95,15 @@ class InvoiceServiceImpTest {
         void issuesAFrozenInvoice() {
             final OrderEntity order = shippedOrder();
             when(invoiceRepository.findByOrder_Id(7L)).thenReturn(Optional.empty());
-            when(documentNumberService.nextNumber(any(DocumentSeries.class), anyInt())).thenReturn(NUMBER);
             when(invoiceRepository.save(any(InvoiceEntity.class))).thenAnswer(call -> {
                 final InvoiceEntity persisted = call.getArgument(0);
                 persisted.prePersist();
+                ReflectionTestUtils.setField(persisted, "id", 7L);
                 return persisted;
             });
 
             final InvoiceEntity invoice = service.issueForOrder(order);
 
-            verify(documentNumberService).nextNumber(DocumentSeries.INVOICE, LocalDate.now().getYear());
             verify(invoiceRepository).save(invoice);
             assertThat(invoice.getNumber()).isEqualTo(NUMBER);
             assertThat(invoice.getOrder()).isSameAs(order);
@@ -143,8 +138,27 @@ class InvoiceServiceImpTest {
 
             assertThat(service.issueForOrder(shippedOrder())).isSameAs(existing);
 
-            verifyNoInteractions(documentNumberService, eventPublisher);
+            verifyNoInteractions(eventPublisher);
             verify(invoiceRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("late issue (return of an order shipped before invoices): same invoice, flagged lateIssue")
+        void lateIssue() {
+            final OrderEntity order = shippedOrder();
+            when(invoiceRepository.findByOrder_Id(7L)).thenReturn(Optional.empty());
+            when(invoiceRepository.save(any(InvoiceEntity.class))).thenAnswer(call -> {
+                final InvoiceEntity persisted = call.getArgument(0);
+                persisted.prePersist();
+                ReflectionTestUtils.setField(persisted, "id", 8L);
+                return persisted;
+            });
+
+            final InvoiceEntity invoice = service.issueLateForOrder(order);
+
+            assertThat(invoice.isLateIssue()).isTrue();
+            assertThat(invoice.getNumber()).isEqualTo("FA-%d-000008".formatted(LocalDate.now().getYear()));
+            assertThat(order.getInvoiceNumber()).isEqualTo(invoice.getNumber());
         }
     }
 
@@ -182,41 +196,38 @@ class InvoiceServiceImpTest {
     @DisplayName("getPdf")
     class Pdf {
 
-        private final InvoiceEntity invoice = InvoiceEntityBuilder.aValidInvoiceBuilder().pdfKey("invoices/2026/" + NUMBER + ".pdf").build();
-        private final byte[] bytes = {1, 2, 3};
+        private final InvoiceEntity invoice = InvoiceEntityBuilder.aValidInvoice();
+        private final InvoicePdf pdf = new InvoicePdf(InvoiceEntityBuilder.NUMBER + ".pdf", new byte[]{1, 2, 3});
 
         @Test
-        @DisplayName("owner: the stored bytes, named after the number")
+        @DisplayName("owner: the stored PDF")
         void owner() {
             when(invoiceRepository.findByUuid(invoice.getUuid())).thenReturn(Optional.of(invoice));
             when(invoiceRepository.findOwnerKeycloakId(invoice.getUuid())).thenReturn(Optional.of(KEYCLOAK_ID));
-            when(s3Service.getObject("cybertech-invoices", invoice.getPdfKey())).thenReturn(bytes);
+            when(invoicePdfService.download(invoice)).thenReturn(pdf);
 
-            final InvoicePdf pdf = service.getPdf(invoice.getUuid(), KEYCLOAK_ID, false);
-
-            assertThat(pdf.fileName()).isEqualTo(InvoiceEntityBuilder.NUMBER + ".pdf");
-            assertThat(pdf.content()).isEqualTo(bytes);
+            assertThat(service.getPdf(invoice.getUuid(), KEYCLOAK_ID, false)).isSameAs(pdf);
         }
 
         @Test
         @DisplayName("admin: any invoice, ownership not looked up")
         void admin() {
             when(invoiceRepository.findByUuid(invoice.getUuid())).thenReturn(Optional.of(invoice));
-            when(s3Service.getObject(any(), any())).thenReturn(bytes);
+            when(invoicePdfService.download(invoice)).thenReturn(pdf);
 
-            assertThat(service.getPdf(invoice.getUuid(), "kc-admin", true).content()).isEqualTo(bytes);
+            assertThat(service.getPdf(invoice.getUuid(), "kc-admin", true)).isSameAs(pdf);
             verify(invoiceRepository, never()).findOwnerKeycloakId(any());
         }
 
         @Test
-        @DisplayName("another user's invoice, or an invoice without owner: 404, the bucket is never read")
+        @DisplayName("another user's invoice, or an invoice without owner: 404, the PDF is never read")
         void otherUser() {
             when(invoiceRepository.findByUuid(invoice.getUuid())).thenReturn(Optional.of(invoice));
             when(invoiceRepository.findOwnerKeycloakId(invoice.getUuid())).thenReturn(Optional.of("kc-other"), Optional.empty());
 
             assertThatThrownBy(() -> service.getPdf(invoice.getUuid(), KEYCLOAK_ID, false)).isInstanceOf(InvoiceNotFoundException.class);
             assertThatThrownBy(() -> service.getPdf(invoice.getUuid(), KEYCLOAK_ID, false)).isInstanceOf(InvoiceNotFoundException.class);
-            verifyNoInteractions(s3Service);
+            verifyNoInteractions(invoicePdfService);
         }
 
         @Test
@@ -226,18 +237,6 @@ class InvoiceServiceImpTest {
             when(invoiceRepository.findByUuid(unknown)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.getPdf(unknown, KEYCLOAK_ID, true)).isInstanceOf(InvoiceNotFoundException.class);
-        }
-
-        @Test
-        @DisplayName("PDF not stored yet: 409")
-        void notReady() {
-            final InvoiceEntity pending = InvoiceEntityBuilder.aValidInvoice();
-            when(invoiceRepository.findByUuid(pending.getUuid())).thenReturn(Optional.of(pending));
-
-            assertThatThrownBy(() -> service.getPdf(pending.getUuid(), KEYCLOAK_ID, true))
-                    .isInstanceOf(InvoicePdfNotReadyException.class)
-                    .hasMessageContaining(InvoiceEntityBuilder.NUMBER);
-            verifyNoInteractions(s3Service);
         }
     }
 }

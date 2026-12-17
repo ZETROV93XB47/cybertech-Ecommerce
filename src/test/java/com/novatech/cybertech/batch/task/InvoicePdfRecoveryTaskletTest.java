@@ -2,6 +2,7 @@ package com.novatech.cybertech.batch.task;
 
 import com.novatech.cybertech.batch.base.BaseTasklet;
 import com.novatech.cybertech.config.InvoiceProperties;
+import com.novatech.cybertech.repositories.CreditNoteRepository;
 import com.novatech.cybertech.repositories.InvoiceRepository;
 import com.novatech.cybertech.services.core.InvoicePdfService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,7 @@ class InvoicePdfRecoveryTaskletTest {
     private static final int BATCH_SIZE = 3;
 
     @Mock private InvoiceRepository invoiceRepository;
+    @Mock private CreditNoteRepository creditNoteRepository;
     @Mock private InvoicePdfService invoicePdfService;
 
     private final InvoiceProperties properties = new InvoiceProperties();
@@ -50,7 +52,7 @@ class InvoicePdfRecoveryTaskletTest {
     @BeforeEach
     void setUp() {
         properties.setPdfRetryDelay(Duration.ofMinutes(2));
-        tasklet = new InvoicePdfRecoveryTasklet(invoiceRepository, invoicePdfService, properties);
+        tasklet = new InvoicePdfRecoveryTasklet(invoiceRepository, creditNoteRepository, invoicePdfService, properties);
         ReflectionTestUtils.setField(tasklet, "batchSize", BATCH_SIZE);
         final JobExecution jobExecution = new JobExecution(1L, new JobInstance(1L, "INVOICE_PDF_JOB"), new JobParameters());
         final StepExecution stepExecution = new StepExecution("invoicePdfRecoveryStep", jobExecution);
@@ -78,9 +80,26 @@ class InvoicePdfRecoveryTaskletTest {
     }
 
     @Test
+    @DisplayName("credit notes without PDF are rendered too, after the invoices; a failure does not stop them")
+    void rendersCreditNotes() {
+        final UUID invoice = UUID.randomUUID();
+        final UUID creditNote = UUID.randomUUID();
+        when(invoiceRepository.findUuidsWithoutPdfIssuedBefore(any(), any())).thenReturn(List.of(invoice));
+        when(creditNoteRepository.findUuidsWithoutPdfIssuedBefore(any(), eq(PageRequest.of(0, BATCH_SIZE)))).thenReturn(List.of(creditNote));
+        when(invoicePdfService.renderAndStore(invoice)).thenThrow(new IllegalStateException("S3 down"));
+        when(invoicePdfService.renderAndStoreCreditNote(creditNote)).thenReturn(true);
+
+        tasklet.execute(stepContribution, stepArguments);
+
+        verify(invoicePdfService).renderAndStoreCreditNote(creditNote);
+        assertThat(stepContribution.getExitStatus()).isEqualTo(ExitStatus.COMPLETED);
+    }
+
+    @Test
     @DisplayName("only invoices issued before now minus the retry delay; nothing to do on an empty page")
     void retryDelayAndEmptyPage() {
         when(invoiceRepository.findUuidsWithoutPdfIssuedBefore(any(), any())).thenReturn(List.of());
+        when(creditNoteRepository.findUuidsWithoutPdfIssuedBefore(any(), any())).thenReturn(List.of());
         final LocalDateTime before = LocalDateTime.now().minusMinutes(2);
 
         tasklet.execute(stepContribution, stepArguments);

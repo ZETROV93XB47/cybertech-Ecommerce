@@ -3,6 +3,11 @@ package com.novatech.cybertech.utils;
 import com.novatech.cybertech.dto.data.ReturnEventDto;
 import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.function.Function;
 
 /**
  * Builds the snapshot carried by the return events (inside the transaction, from the entity) and
@@ -23,6 +28,10 @@ public final class ReturnEventUtils {
                 .carrier(returnRequest.getCarrier())
                 .refusalReason(returnRequest.getRefusalReason())
                 .refundAmount(returnRequest.getRefundAmount())
+                .totalExclTax(sumOrNull(returnRequest.getVatBreakdown(), VatBreakdownLine::taxableAmount))
+                .totalVat(sumOrNull(returnRequest.getVatBreakdown(), VatBreakdownLine::vatAmount))
+                .vatBreakdown(returnRequest.getVatBreakdown())
+                .creditNoteNumber(returnRequest.getCreditNoteNumber())
                 .userContactDto(returnRequest.getUser() != null ? UserContactUtils.toUserContact(returnRequest.getUser()) : null)
                 .build();
     }
@@ -37,6 +46,14 @@ public final class ReturnEventUtils {
                 .carrier(event.getCarrier() != null ? event.getCarrier().name() : null)
                 .refusalReason(event.getRefusalReason())
                 .refundAmount(event.getRefundAmount())
+                .totalExclTax(event.getTotalExclTax())
+                .totalVat(event.getTotalVat())
+                .vatBreakdown(event.getVatBreakdown())
+                .creditNoteNumber(event.getCreditNoteNumber())
                 .build();
+    }
+
+    private static BigDecimal sumOrNull(final List<VatBreakdownLine> breakdown, final Function<VatBreakdownLine, BigDecimal> amount) {
+        return breakdown == null ? null : InvoiceSnapshotUtils.sumOf(breakdown, amount);
     }
 }

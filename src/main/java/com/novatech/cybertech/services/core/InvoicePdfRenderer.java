@@ -1,11 +1,12 @@
 package com.novatech.cybertech.services.core;
 
-import com.novatech.cybertech.entities.InvoiceEntity;
+import com.novatech.cybertech.entities.BillingDocumentEntity;
 
 /**
- * Turns a frozen invoice into PDF bytes (Thymeleaf template {@code templates/pdf/invoice.html}).
+ * Turns a frozen invoice or credit note into PDF bytes (Thymeleaf templates
+ * {@code templates/pdf/invoice.html}, {@code templates/pdf/credit-note.html}).
  */
 public interface InvoicePdfRenderer {
 
-    byte[] render(InvoiceEntity invoice);
+    byte[] render(BillingDocumentEntity document);
 }

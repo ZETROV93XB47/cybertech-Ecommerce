@@ -6,7 +6,9 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -26,4 +28,10 @@ public class ReturnEventDto {
     private String refusalReason;
     private BigDecimal refundAmount;
     private UserContactDto userContactDto;
+    /** VAT of the refund (frozen at the acceptance); null before it. */
+    private BigDecimal totalExclTax;
+    private BigDecimal totalVat;
+    private List<VatBreakdownLine> vatBreakdown;
+    /** Credit note issued at the acceptance; null before it. */
+    private String creditNoteNumber;
 }

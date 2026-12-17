@@ -112,7 +112,9 @@ public enum ErrorCode {
     /** No invoice with this UUID for the caller (or at all). */
     INVOICE_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL),
     /** The invoice exists but its PDF is not rendered yet. */
-    INVOICE_PDF_NOT_READY(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL);
+    INVOICE_PDF_NOT_READY(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** No credit note with this UUID for the caller (another customer's credit note is reported the same way). */
+    CREDIT_NOTE_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL);
 
     private final HttpStatus responseStatus;
     private final ErrorCodeType errorCodeType;

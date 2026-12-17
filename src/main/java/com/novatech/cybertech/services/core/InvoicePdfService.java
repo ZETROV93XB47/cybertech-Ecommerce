@@ -1,9 +1,13 @@
 package com.novatech.cybertech.services.core;
 
+import com.novatech.cybertech.dto.data.InvoicePdf;
+import com.novatech.cybertech.entities.BillingDocumentEntity;
+
 import java.util.UUID;
 
 /**
- * Renders the PDF of an issued invoice once and stores it (private bucket), with its SHA-256.
+ * PDF of the invoices and credit notes: rendered once, stored in the private bucket with its
+ * SHA-256, then served as stored.
  */
 public interface InvoicePdfService {
 
@@ -15,4 +19,14 @@ public interface InvoicePdfService {
      *                          INVOICE_PDF_JOB tries again later
      */
     boolean renderAndStore(UUID invoiceUuid);
+
+    /** Same as {@link #renderAndStore(UUID)} for a credit note. */
+    boolean renderAndStoreCreditNote(UUID creditNoteUuid);
+
+    /**
+     * The stored PDF of {@code document}, named after its number.
+     *
+     * @throws com.novatech.cybertech.exceptions.InvoicePdfNotReadyException the PDF is not stored yet
+     */
+    InvoicePdf download(BillingDocumentEntity document);
 }

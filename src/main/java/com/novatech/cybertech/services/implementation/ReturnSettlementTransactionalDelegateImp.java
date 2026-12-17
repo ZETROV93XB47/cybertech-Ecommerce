@@ -16,6 +16,7 @@ import com.novatech.cybertech.exceptions.ReturnRequestNotFoundException;
 import com.novatech.cybertech.mappers.entity.ReturnRequestMapper;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ReturnRequestRepository;
+import com.novatech.cybertech.services.core.CreditNoteService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.services.core.ReturnSettlementTransactionalDelegate;
 import com.novatech.cybertech.services.core.StockService;
@@ -57,6 +58,7 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
     private final ReturnRequestMapper returnRequestMapper;
     private final StockService stockService;
     private final LoyaltyService loyaltyService;
+    private final CreditNoteService creditNoteService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -107,6 +109,8 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
         returnRequest.setRefundAmount(refund.refundAmount());
         returnRequest.setRefundShippingAmount(refund.shippingAmount());
         returnRequest.setVatBreakdown(refund.vat().breakdown());
+        // Credit note in the same transaction (its invoice first if the order has none).
+        creditNoteService.issueForReturn(order, returnRequest, refund);
 
         // 2) Restock by reason.
         final boolean restocked = RESTOCKED_REASONS.contains(returnRequest.getReason());

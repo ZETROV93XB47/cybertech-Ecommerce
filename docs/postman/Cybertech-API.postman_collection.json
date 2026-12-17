@@ -64,7 +64,8 @@
     { "key": "base_url", "value": "http://localhost:8081", "type": "default" },
     { "key": "api_version", "value": "1.0", "type": "default" },
     { "key": "return_uuid", "value": "", "type": "default" },
-    { "key": "invoice_uuid", "value": "", "type": "default" }
+    { "key": "invoice_uuid", "value": "", "type": "default" },
+    { "key": "credit_note_uuid", "value": "", "type": "default" }
   ],
   "item": [
     {
@@ -3155,7 +3156,7 @@
     },
     {
       "name": "Invoices",
-      "description": "Invoices (TVA 2/2, lot A). An invoice is issued when the order is shipped (SHIP_ALL_PAID_ORDERS_JOB), numbered FA-<year>-<6 digits> without gap, frozen (seller, buyer, lines, VAT per rate copied from the order). Its PDF is rendered after commit and stored in the private bucket `cybertech-invoices`; INVOICE_PDF_JOB (every 5 min) renders the ones still missing. `My invoices` stores the first invoice's uuid in the collection variable `invoice_uuid`. Full rules: `docs/invoices.md`.",
+      "description": "Invoices (TVA 2/2, lot A). An invoice is issued when the order is shipped (SHIP_ALL_PAID_ORDERS_JOB), numbered FA-<year>-<id on 6 digits>, frozen (seller, buyer, lines, VAT per rate copied from the order). Its PDF is rendered after commit and stored in the private bucket `cybertech-invoices`; INVOICE_PDF_JOB (every 5 min) renders the ones still missing. `My invoices` stores the first invoice's uuid in the collection variable `invoice_uuid`. Full rules: `docs/invoices.md`.",
       "item": [
         {
           "name": "My invoices (paged)",
@@ -3305,6 +3306,106 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Credit notes",
+      "description": "Credit notes (TVA 2/2, lot B). A credit note is issued when a return is accepted (inspection), numbered AV-<year>-<id on 6 digits>; it cites the corrected invoice (a late invoice is issued first for an order shipped without one) and copies the refund frozen on the return (lines after their share of the discount, shipping on a total return, VAT per rate). Its PDF follows the invoice pipeline (after commit, INVOICE_PDF_JOB). `My credit notes` stores the first credit note's uuid in `credit_note_uuid`; the return response also carries `creditNoteUuid` / `creditNoteNumber`. Full rules: `docs/invoices.md`.",
+      "item": [
+        {
+          "name": "My credit notes (paged)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/credit-notes/mine?page=0&size=20&sort=issuedAt,desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "credit-notes",
+                "mine"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sort",
+                  "value": "issuedAt,desc"
+                }
+              ]
+            },
+            "description": "One page of the caller's credit notes as a PagedModel (`{content, page}`), with `invoiceNumber` and `returnUuid`. `pdfAvailable` is false until the PDF is stored.\n\n- Roles: USER, ADMIN\n- Defaults: page=0, size=20, sort=issuedAt,desc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "const content = pm.response.json().content || [];",
+                  "if (content.length > 0) { pm.collectionVariables.set(\"credit_note_uuid\", content[0].uuid); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Download a credit note PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/credit-notes/{{credit_note_uuid}}/pdf",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "credit-notes",
+                "{{credit_note_uuid}}",
+                "pdf"
+              ]
+            },
+            "description": "The stored PDF (`application/pdf`, attachment `<number>.pdf`).\n\n- Roles: the customer of the return, or ADMIN\n- 404 CREDIT_NOTE_NOT_FOUND: unknown credit note or another customer's\n- 409 INVOICE_PDF_NOT_READY: PDF not rendered yet, retry in a few minutes."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));"
                 ]
               }
             }

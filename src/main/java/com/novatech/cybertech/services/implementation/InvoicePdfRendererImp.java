@@ -1,6 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
-import com.novatech.cybertech.entities.InvoiceEntity;
+import com.novatech.cybertech.entities.BillingDocumentEntity;
+import com.novatech.cybertech.entities.enums.DocumentSeries;
 import com.novatech.cybertech.services.core.InvoicePdfRenderer;
 import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
@@ -14,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * See {@link InvoicePdfRenderer}. The template is XHTML (openhtmltopdf parses XML) rendered by the
@@ -24,8 +26,13 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class InvoicePdfRendererImp implements InvoicePdfRenderer {
 
-    static final String TEMPLATE = "pdf/invoice";
-    private static final String INVOICE_VARIABLE = "invoice";
+    /** Template and name of the document variable, per series. */
+    private static final Map<DocumentSeries, String> TEMPLATES = Map.of(
+            DocumentSeries.INVOICE, "pdf/invoice",
+            DocumentSeries.CREDIT_NOTE, "pdf/credit-note");
+    private static final Map<DocumentSeries, String> VARIABLES = Map.of(
+            DocumentSeries.INVOICE, "invoice",
+            DocumentSeries.CREDIT_NOTE, "creditNote");
     private static final String FONT_FAMILY = "DejaVu Sans";
     private static final String REGULAR_FONT = "fonts/DejaVuSans.ttf";
     private static final String BOLD_FONT = "fonts/DejaVuSans-Bold.ttf";
@@ -35,10 +42,10 @@ public class InvoicePdfRendererImp implements InvoicePdfRenderer {
     private final SpringTemplateEngine templateEngine;
 
     @Override
-    public byte[] render(final InvoiceEntity invoice) {
+    public byte[] render(final BillingDocumentEntity document) {
         final Context context = new Context(Locale.FRANCE);
-        context.setVariable(INVOICE_VARIABLE, invoice);
-        final String html = templateEngine.process(TEMPLATE, context);
+        context.setVariable(VARIABLES.get(document.series()), document);
+        final String html = templateEngine.process(TEMPLATES.get(document.series()), context);
 
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         final PdfRendererBuilder builder = new PdfRendererBuilder();
@@ -50,7 +57,7 @@ public class InvoicePdfRendererImp implements InvoicePdfRenderer {
         try {
             builder.run();
         } catch (IOException e) {
-            throw new UncheckedIOException("PDF rendering of invoice " + invoice.getNumber() + " failed", e);
+            throw new UncheckedIOException("PDF rendering of " + document.getNumber() + " failed", e);
         }
         return out.toByteArray();
     }
