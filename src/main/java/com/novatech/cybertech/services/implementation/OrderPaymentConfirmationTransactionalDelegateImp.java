@@ -127,6 +127,9 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
             eventPublisher.publishEvent(new OrderPaymentConfirmedEvent(OrderEventDto.builder()
                     .orderUuid(order.getUuid())
                     .totalAmount(order.getTotalAmount().getAmount())
+                    .totalExclTax(order.getTotalExclTax())
+                    .totalVat(order.getTotalVat())
+                    .vatBreakdown(order.getVatBreakdown())
                     .orderStatus(order.getStatus())
                     .userContactDto(UserContactUtils.toUserContact(order.getUserEntity()))
                     .build()));

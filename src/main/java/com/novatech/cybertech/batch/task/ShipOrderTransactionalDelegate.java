@@ -8,6 +8,7 @@ import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.events.OrderShippedEvent;
 import com.novatech.cybertech.exceptions.OrderNotFoundException;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.services.core.InvoiceService;
 import com.novatech.cybertech.utils.UserContactUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +40,7 @@ public class ShipOrderTransactionalDelegate {
     private final OrderRepository orderRepository;
     private final ShippingDispatcher shippingDispatcher;
     private final ApplicationEventPublisher eventPublisher;
+    private final InvoiceService invoiceService;
 
     /**
      * Atomically claim a PAID order (PAID → AWAITING_SHIPPING) and dispatch shipping.
@@ -106,6 +108,10 @@ public class ShipOrderTransactionalDelegate {
         shippingDispatcher.dispatch(context);
 
         current.setStatus(OrderStatus.SHIPPED);
+        // The invoice is issued with the shipping (docs/invoices.md): from now on the amount only
+        // changes through returns (credit notes). Same transaction: its number is given back if the
+        // shipping rolls back. The PDF is rendered after commit (InvoicePdfListener).
+        invoiceService.issueForOrder(current);
         orderRepository.save(current);
         if (current.getUserEntity() != null) {
             eventPublisher.publishEvent(new OrderShippedEvent(OrderEventDto.builder()

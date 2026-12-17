@@ -1,5 +1,15 @@
 # Plan
 
+- [x] **Session du 2026-12-17 — TVA 2/2, lot A : factures** (spec `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md`, estimé ~2 h ; e-mails HT/TVA faits aussi). `mvnw test` 3 272 / 0 échec / 17 ignorés ; `InvoiceFlowIT` 3/3, `ShipPaidOrdersStepIT` 5/5. Bug trouvé par l'IT : verrou de trou InnoDB sur la création du compteur de l'année (corrigé) ; colonne `lines` réservée en MySQL → `invoiceLines`.
+  - [x] Étape 0 : openhtmltopdf sur Java 26 (dépendance, rendu d'un PDF de test avec `€` et accents).
+  - [x] Identité vendeur fictive (`cybertech.invoice.seller.*`, `@ConfigurationProperties`) ; numérotation `DocumentSequenceEntity` + `DocumentNumberService` (verrou, sans trou) + tests.
+  - [x] `OrderItemEntity.productName` figé à la création / `updateOrder`.
+  - [x] `InvoiceEntity` + `InvoiceService.issueForOrder` dans `ShipOrderTransactionalDelegate.claimAndShip` (idempotent) + `InvoiceIssuedEvent` + tests.
+  - [x] PDF : gabarit Thymeleaf `templates/pdf/invoice.html`, `InvoicePdfRenderer`, `S3Service` upload/download d'octets, listener AFTER_COMMIT, job de rattrapage `INVOICE_PDF_JOB` + tests.
+  - [x] API : `GET /invoices/mine`, `GET /invoices/{uuid}/pdf`, `GET /admin/invoices` ; `OrderResponseDto.invoiceUuid/invoiceNumber` ; exceptions + `ErrorManagementController` ; `*ApiSpec` ; tests MockMvc.
+  - [x] E-mails : HT / TVA dans confirmation, paiement, modification ; numéro de facture dans l'e-mail d'expédition.
+  - [x] `InvoiceFlowIT` ; `mvnw test` vert ; docs (`docs/invoices.md`), Postman, `progress.md`, commit.
+
 - [x] **Session du 2026-11-30 — Outbox Stripe, retours 2/3** (estimé ~2 h).
   - [x] **Outbox Stripe** (`mvnw test` vert, `PaymentWebhookFlowIT` 16/16, démarrage `ddl-auto=validate` OK, migration `2026-11-30-payment-outbox.sql` passée en local ; 4 commandes locales bloquées remises en PAID par le rattrapage) : webhook `payment_intent.succeeded` / `payment_failed` / `charge.refunded` → ligne d'outbox écrite dans la même transaction que le statut du paiement ; job (ShedLock) qui applique les lignes en attente (commande PAID / stock libéré / remboursement) ; les listeners AFTER_COMMIT ne sont plus le seul chemin ; rattrapage des commandes déjà bloquées (paiement SUCCESS, commande pas PAID) ; vérifier que le nettoyage des réservations de stock ne libère pas le stock d'une commande payée ; tests + `PaymentWebhookFlowIT`.
   - [x] **Retours, session 2 sur 3** (`mvnw verify` avec seuil JaCoCo : 3 156 tests / 0 échec / 17 ignorés ; `ReturnFlowIT` 11/11, `PaymentWebhookFlowIT` 16/16, `LoyaltyFlowIT` 5/5, `OrderFlowIT` 19/19 ; migration `2026-11-30-returns-settlement.sql` passée en local) : inspection admin (`RECEIVED` → `ACCEPTED` / `REFUSED_AFTER_INSPECTION`), remboursement Stripe au prorata (remise/récompense, livraison si retour total), retrait des points gagnés, libération de l'usage de remise sur retour total, remise en stock, statut commande `RETURNED`/`REFUNDED`, notifications e-mail + push ; tests + `ReturnFlowIT`.

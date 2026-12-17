@@ -108,7 +108,11 @@ public enum ErrorCode {
     /** More units than ordered minus those already in the order's other non-rejected returns. */
     RETURN_QUANTITY_EXCEEDED(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
     /** The return's current status does not allow this action (approve / reject a non-REQUESTED return). */
-    INVALID_RETURN_STATUS_TRANSITION(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL);
+    INVALID_RETURN_STATUS_TRANSITION(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL),
+    /** No invoice with this UUID for the caller (or at all). */
+    INVOICE_NOT_FOUND(HttpStatus.NOT_FOUND, ErrorCodeType.FUNCTIONAL),
+    /** The invoice exists but its PDF is not rendered yet. */
+    INVOICE_PDF_NOT_READY(HttpStatus.CONFLICT, ErrorCodeType.FUNCTIONAL);
 
     private final HttpStatus responseStatus;
     private final ErrorCodeType errorCodeType;

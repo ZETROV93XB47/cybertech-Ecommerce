@@ -107,6 +107,9 @@ public class OrderEventListener {
                 .orderStatus(dto.getOrderStatus())
                 .userContactDto(dto.getUserContactDto())
                 .paymentAttemptStatus(dto.getPaymentAttemptStatus())
+                .totalExclTax(dto.getTotalExclTax())
+                .totalVat(dto.getTotalVat())
+                .vatBreakdown(dto.getVatBreakdown())
                 .build();
     }
 }

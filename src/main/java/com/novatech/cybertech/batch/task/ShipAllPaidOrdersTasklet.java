@@ -8,6 +8,7 @@ import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.UserEntity;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.entities.enums.OrderStatus;
+import com.novatech.cybertech.repositories.InvoiceRepository;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.services.core.NotificationRetryableDelivery;
 import com.novatech.cybertech.services.implementation.ShippingConfirmationPayload;
@@ -33,6 +34,7 @@ public class ShipAllPaidOrdersTasklet extends BaseTasklet {
     private final OrderRepository orderRepository;
     private final NotificationRetryableDelivery notificationRetryableDelivery;
     private final ShipOrderTransactionalDelegate shipOrderDelegate;
+    private final InvoiceRepository invoiceRepository;
 
     /**
      * How long a PAID order stays modifiable before it is shipped. This tasklet is the only
@@ -128,6 +130,12 @@ public class ShipAllPaidOrdersTasklet extends BaseTasklet {
                 .shippingType(order.getShippingType())
                 .shippingProvider(order.getShippingProvider())
                 .userName(user.getFirstName())
+                .totalAmount(order.getTotalAmount() != null ? order.getTotalAmount().getAmount() : null)
+                .totalExclTax(order.getTotalExclTax())
+                .totalVat(order.getTotalVat())
+                .vatBreakdown(order.getVatBreakdown())
+                // Issued by the delegate's committed transaction: `order` is the caller's copy, without it.
+                .invoiceNumber(invoiceRepository.findNumberByOrderUuid(order.getUuid()).orElse(null))
                 .build();
 
         final NotificationContext notificationContext = NotificationContext.builder()

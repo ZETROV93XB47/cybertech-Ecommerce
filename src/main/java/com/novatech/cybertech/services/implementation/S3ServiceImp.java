@@ -9,12 +9,20 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -34,6 +42,9 @@ public class S3ServiceImp implements S3Service {
 
     @Value("${application.bucket.name}")
     private String bucketName;
+
+    /** Buckets known to exist, so {@link #putObject} checks each one once per instance. */
+    private final Set<String> knownBuckets = ConcurrentHashMap.newKeySet();
 
     @Override
     public String uploadFile(MultipartFile file, String folder) {
@@ -84,5 +95,35 @@ public class S3ServiceImp implements S3Service {
         } catch (Exception e) {
             log.error("Error deleting file from S3: {}", fileUrl, e);
         }
+    }
+
+    @Override
+    public void putObject(final String bucket, final String key, final byte[] content, final String contentType) {
+        ensureBucket(bucket);
+        s3Client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).build(),
+                RequestBody.fromBytes(content));
+        log.info("Stored {} bytes in s3://{}/{}", content.length, bucket, key);
+    }
+
+    @Override
+    public byte[] getObject(final String bucket, final String key) {
+        return s3Client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build()).asByteArray();
+    }
+
+    private void ensureBucket(final String bucket) {
+        if (knownBuckets.contains(bucket)) {
+            return;
+        }
+        try {
+            s3Client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+        } catch (NoSuchBucketException e) {
+            log.info("Creating bucket {}", bucket);
+            try {
+                s3Client.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+            } catch (BucketAlreadyOwnedByYouException alreadyCreated) {
+                log.debug("Bucket {} created meanwhile by another instance", bucket);
+            }
+        }
+        knownBuckets.add(bucket);
     }
 }

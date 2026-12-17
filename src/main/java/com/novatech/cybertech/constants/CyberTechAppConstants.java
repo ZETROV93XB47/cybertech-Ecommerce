@@ -39,6 +39,8 @@ public class CyberTechAppConstants {
     public static final String PUSH_NOTIFICATION_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/notifications/push";
     public static final String RETURN_REQUEST_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/returns";
     public static final String RETURN_REQUEST_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/returns";
+    public static final String INVOICE_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/invoices";
+    public static final String INVOICE_ADMIN_CONTROLLER_BASE_PATH = API_BASE_PATH + "/services/admin/invoices";
 
     /**
      * Reserved {@code discountKey} meaning "no discount applied" — the only campaign
@@ -79,6 +81,8 @@ public class CyberTechAppConstants {
     public static final String RETURNS_UPDATE_JOB = "RETURNS_UPDATE_JOB";
     /** Stripe payment outcomes left PENDING in the payment outbox + orders stuck unpaid (PaymentOutboxRecoveryTasklet). */
     public static final String PAYMENT_OUTBOX_RECOVERY_JOB = "PAYMENT_OUTBOX_RECOVERY_JOB";
+    /** Invoices issued without their PDF (rendering or S3 failed after commit): InvoicePdfRecoveryTasklet (docs/invoices.md). */
+    public static final String INVOICE_PDF_JOB = "INVOICE_PDF_JOB";
     /** discountKey of an order paid with a loyalty reward: this prefix + the tier key (LOYALTY_GOLD). */
     public static final String LOYALTY_REWARD_DISCOUNT_KEY_PREFIX = "LOYALTY_";
     public static final String DISCOUNT_CAMPAIGNS_CACHE = "discountCampaigns";
@@ -118,6 +122,8 @@ public class CyberTechAppConstants {
     public static final int DEFAULT_PAGE_SIZE_LOYALTY_HISTORY = 20;
     public static final int DEFAULT_PAGE_SIZE_RETURNS = 20;
     public static final String RETURNS_DEFAULT_SORT_FIELD = "requestedAt";
+    public static final int DEFAULT_PAGE_SIZE_INVOICES = 20;
+    public static final String INVOICES_DEFAULT_SORT_FIELD = "issuedAt";
     /** Idempotency key (refund row and Stripe) of the refund of a return: this prefix + the return uuid (ReturnRefundUtils). */
     public static final String RETURN_REFUND_IDEMPOTENCY_KEY_PREFIX = "return-";
     public static final int DEFAULT_PAGE_SIZE_BEST_SELLERS = 15;

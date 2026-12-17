@@ -1,5 +1,8 @@
 package com.novatech.cybertech.services.implementation.support;
 
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
+import java.math.BigDecimal;
+import java.util.List;
 import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.NotificationPayload;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
@@ -68,6 +71,30 @@ class ShippingConfirmationNotificationTest {
 
         verify(notificationProcessor).sendMessage(ctx);
         verifyNoMoreInteractions(notificationProcessor); // No repo persistence
+        assertThat(ctx.getTemplateVariables()).doesNotContainKeys("amount", "invoiceNumber", "totalVat", "vatBreakdown");
+    }
+
+    @Test
+    @DisplayName("invoice number, total and frozen VAT are passed to the template when present")
+    void passesInvoiceNumberAndVat() {
+        final List<VatBreakdownLine> breakdown = List.of(new VatBreakdownLine(new BigDecimal("20.00"),
+                new BigDecimal("100.00"), new BigDecimal("20.00"), new BigDecimal("120.00")));
+        final ShippingConfirmationPayload payload = ShippingConfirmationPayload.builder()
+                .orderUuid(UUID.randomUUID()).userName("Jane").shippingProvider(ShippingProvider.DHL)
+                .shippingType(ShippingType.EXPRESS).totalAmount(new BigDecimal("120.00"))
+                .totalExclTax(new BigDecimal("100.00")).totalVat(new BigDecimal("20.00")).vatBreakdown(breakdown)
+                .invoiceNumber("FA-2026-000009").build();
+        final NotificationContext<ShippingConfirmationPayload> ctx = NotificationContext
+                .<ShippingConfirmationPayload>builder().payload(payload).build();
+
+        notification.sendNotification(ctx, notificationProcessor);
+
+        assertThat(ctx.getTemplateVariables())
+                .containsEntry("invoiceNumber", "FA-2026-000009")
+                .containsEntry("amount", new BigDecimal("120.00"))
+                .containsEntry("totalExclTax", new BigDecimal("100.00"))
+                .containsEntry("totalVat", new BigDecimal("20.00"))
+                .containsEntry("vatBreakdown", breakdown);
     }
 
     @Test

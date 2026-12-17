@@ -34,6 +34,14 @@ public class OrderItemEntity extends BaseEntity<Long> {
     @Column(name = "vatRate", precision = 5, scale = 2)
     private BigDecimal vatRate;
 
+    /**
+     * Product name when the line got its {@link #unitPrice}: the designation printed on the invoice,
+     * frozen so a later rename in the catalogue never rewrites it. Null on rows written before it
+     * existed: the invoice then falls back to the product's current name.
+     */
+    @Column(name = "productName")
+    private String productName;
+
     @ManyToOne(fetch = FetchType.LAZY, cascade = {CascadeType.PERSIST, CascadeType.MERGE})
     @JoinColumn(name = "orderId", nullable = false)
     private OrderEntity orderEntity;

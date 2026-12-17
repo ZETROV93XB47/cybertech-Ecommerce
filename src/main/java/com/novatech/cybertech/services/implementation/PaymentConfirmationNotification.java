@@ -5,6 +5,7 @@ import com.novatech.cybertech.dto.data.NotificationContext;
 import com.novatech.cybertech.dto.data.OrderConfirmationPayload;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.services.core.AbstractNotification;
+import com.novatech.cybertech.utils.NotificationVatUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -23,10 +24,10 @@ public class PaymentConfirmationNotification extends AbstractNotification {
     protected void prepareContext(final NotificationContext<?> context) {
         final OrderConfirmationPayload payload = (OrderConfirmationPayload) context.getPayload();
         // subject and templatePath are already set by NotificationListener at context construction time.
-        context.setTemplateVariables(Map.of(
+        context.setTemplateVariables(NotificationVatUtils.withVat(Map.of(
                 USER_NAME, payload.getUserContactDto().getName(),
                 ORDER_ID, payload.getOrderUuid(),
                 AMOUNT, payload.getTotalAmount()
-        ));
+        ), payload.getTotalExclTax(), payload.getTotalVat(), payload.getVatBreakdown()));
     }
 }

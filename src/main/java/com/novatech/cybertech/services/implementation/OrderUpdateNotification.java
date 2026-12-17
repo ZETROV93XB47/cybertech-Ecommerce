@@ -8,6 +8,7 @@ import com.novatech.cybertech.entities.enums.NotificationSubject;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
 import com.novatech.cybertech.services.core.AbstractNotification;
+import com.novatech.cybertech.utils.NotificationVatUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -44,7 +45,7 @@ public class OrderUpdateNotification extends AbstractNotification {
 
         context.setSubject(format.subject());
         context.setTemplatePath(EmailTemplateType.ORDER_UPDATE.getTemplatePath());
-        context.setTemplateVariables(Map.of(
+        context.setTemplateVariables(NotificationVatUtils.withVat(Map.of(
                 USER_NAME, payload.getUserContactDto().getName(),
                 ORDER_ID, payload.getOrderUuid(),
                 AMOUNT, payload.getTotalAmount(),
@@ -55,7 +56,7 @@ public class OrderUpdateNotification extends AbstractNotification {
                 THEME_BACKGROUND_COLOR, format.themeBackgroundColor(),
                 THEME_BORDER_COLOR, format.themeBorderColor(),
                 NEXT_STEP, format.nextStep()
-        ));
+        ), payload.getTotalExclTax(), payload.getTotalVat(), payload.getVatBreakdown()));
     }
 
     private record UpdateFormat(

@@ -82,6 +82,9 @@ class ShipAllPaidOrdersTaskletTest {
     @Mock
     private ShipOrderTransactionalDelegate shipOrderDelegate;
 
+    @Mock
+    private com.novatech.cybertech.repositories.InvoiceRepository invoiceRepository;
+
     @InjectMocks
     private ShipAllPaidOrdersTasklet tasklet;
 
@@ -228,6 +231,24 @@ class ShipAllPaidOrdersTaskletTest {
             assertThat(captor.getValue().getNotificationType()).isEqualTo(NotificationType.SHIPPING_CONFIRMATION);
             assertThat(captor.getValue().getPayload()).isInstanceOf(ShippingConfirmationPayload.class);
             assertThat(((ShippingConfirmationPayload) captor.getValue().getPayload()).getOrderUuid()).isEqualTo(o1.getUuid());
+        }
+
+        @Test
+        @DisplayName("the payload carries the invoice number issued by the delegate and the order's frozen totals")
+        void payloadCarriesInvoiceNumberAndTotals() throws Exception {
+            wireDelegateToSimulateClaimAndShip();
+            final OrderEntity o1 = paidOrderForUser("a@example.com");
+            when(orderRepository.findByStatusPaidBefore(eq(OrderStatus.PAID), any(LocalDateTime.class))).thenReturn(List.of(o1));
+            when(invoiceRepository.findNumberByOrderUuid(o1.getUuid())).thenReturn(java.util.Optional.of("FA-2026-000009"));
+
+            tasklet.execute(stepContribution, stepArguments);
+
+            final ArgumentCaptor<NotificationContext> captor = ArgumentCaptor.forClass(NotificationContext.class);
+            verify(notificationRetryableDelivery).deliver(captor.capture());
+            final ShippingConfirmationPayload payload = (ShippingConfirmationPayload) captor.getValue().getPayload();
+            assertThat(payload.getInvoiceNumber()).isEqualTo("FA-2026-000009");
+            assertThat(payload.getTotalAmount()).isEqualTo(o1.getTotalAmount().getAmount());
+            assertThat(payload.getTotalVat()).isEqualTo(o1.getTotalVat());
         }
     }
 

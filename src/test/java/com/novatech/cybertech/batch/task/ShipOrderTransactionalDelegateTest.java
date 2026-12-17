@@ -11,6 +11,7 @@ import com.novatech.cybertech.exceptions.OrderNotFoundException;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.UserEntityBuilder;
 import com.novatech.cybertech.repositories.OrderRepository;
+import com.novatech.cybertech.services.core.InvoiceService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -58,6 +59,9 @@ class ShipOrderTransactionalDelegateTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private InvoiceService invoiceService;
+
     @InjectMocks
     private ShipOrderTransactionalDelegate delegate;
 
@@ -99,6 +103,32 @@ class ShipOrderTransactionalDelegateTest {
         inOrder.verify(orderRepository).saveAndFlush(stored);
         inOrder.verify(shippingDispatcher).dispatch(any(ShippingContext.class));
         inOrder.verify(orderRepository).save(stored);
+    }
+
+    @Test
+    void claimAndShipIssuesTheInvoiceOfTheShippedOrderAfterTheCarrierCall() {
+        final OrderEntity order = paidOrder();
+        final OrderEntity stored = paidOrder();
+        when(orderRepository.findByUuid(ORDER_UUID)).thenReturn(Optional.of(stored));
+
+        delegate.claimAndShip(order, context(order), WINDOW_END);
+
+        final InOrder inOrder = inOrder(shippingDispatcher, invoiceService, orderRepository);
+        inOrder.verify(shippingDispatcher).dispatch(any(ShippingContext.class));
+        inOrder.verify(invoiceService).issueForOrder(stored);
+        inOrder.verify(orderRepository).save(stored);
+    }
+
+    @Test
+    void claimAndShipIssuesNoInvoiceForASkippedOrder() {
+        final OrderEntity order = paidOrder();
+        final OrderEntity stored = paidOrder();
+        stored.setStatus(OrderStatus.AWAITING_SHIPPING);
+        when(orderRepository.findByUuid(ORDER_UUID)).thenReturn(Optional.of(stored));
+
+        assertThat(delegate.claimAndShip(order, context(order), WINDOW_END)).isFalse();
+
+        verify(invoiceService, never()).issueForOrder(any());
     }
 
     @Test

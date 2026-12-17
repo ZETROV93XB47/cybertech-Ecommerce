@@ -565,4 +565,18 @@ public class ErrorManagementController {
         final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INVALID_RETURN_STATUS_TRANSITION);
         return new ResponseEntity<>(errorResponseDto, INVALID_RETURN_STATUS_TRANSITION.getResponseStatus());
     }
+
+    /** Maps {@link InvoiceNotFoundException} to HTTP 404: no invoice with this UUID for the caller. */
+    @ExceptionHandler(InvoiceNotFoundException.class)
+    public ResponseEntity<ErrorResponseDto> handleInvoiceNotFoundException(InvoiceNotFoundException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INVOICE_NOT_FOUND);
+        return new ResponseEntity<>(errorResponseDto, INVOICE_NOT_FOUND.getResponseStatus());
+    }
+
+    /** Maps {@link InvoicePdfNotReadyException} to HTTP 409: the PDF of the invoice is not rendered yet. */
+    @ExceptionHandler(InvoicePdfNotReadyException.class)
+    public ResponseEntity<ErrorResponseDto> handleInvoicePdfNotReadyException(InvoicePdfNotReadyException exception) {
+        final ErrorResponseDto errorResponseDto = ErrorResponseDto.of(exception.getMessage(), INVOICE_PDF_NOT_READY);
+        return new ResponseEntity<>(errorResponseDto, INVOICE_PDF_NOT_READY.getResponseStatus());
+    }
 }

@@ -70,7 +70,7 @@ port compris, à partir de `totalAmount`. À passer en prod avant le déploiemen
 
 ## Pour la suite (session 2 et au-delà)
 
-- Factures / avoirs : lire `vatBreakdown` et `orderItems[].vatRate` figés, ne jamais recalculer
-  avec les taux du jour.
-- Emails : afficher `totalExclTax` / `totalVat` (non fait).
+- Factures : faites le 2026-12-17 (`docs/invoices.md`), elles copient `vatBreakdown` et
+  `orderItems[].vatRate` figés. Avoirs : lot B de la spec TVA 2/2.
+- Emails : `totalExclTax` / `totalVat` affichés depuis le 2026-12-17 (`docs/invoices.md`, § E-mails).
 - Ventes hors France / OSS : le taux dépendrait aussi du pays de livraison (non géré).

@@ -708,3 +708,58 @@ ALTER TABLE orderTable
 
 ALTER TABLE discount_campaign
     DROP INDEX idx_discount_campaign_type;
+
+-- 2026-12-17 — Invoices (docs/invoices.md, TVA 2/2 lot A). No real production: no migration script.
+ALTER TABLE orderItemTable
+    ADD COLUMN productName VARCHAR(255) NULL;   -- product name frozen at order time (invoice designation)
+
+ALTER TABLE orderTable
+    ADD COLUMN invoiceUuid   BINARY(16)  NULL,  -- invoice issued at shipping (denormalized, no inverse @OneToOne)
+    ADD COLUMN invoiceNumber VARCHAR(32) NULL;
+
+-- Gapless numbering per series and year: one row per key ("FA-2026", "AV-2026"), locked FOR UPDATE.
+CREATE TABLE documentSequenceTable
+(
+    sequenceKey VARCHAR(32) NOT NULL,
+    nextValue   BIGINT      NOT NULL,
+    PRIMARY KEY (sequenceKey)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;
+
+-- Invoice: frozen snapshot of the order at shipping time, never updated except for its PDF columns.
+CREATE TABLE invoiceTable
+(
+    id             BIGINT         NOT NULL AUTO_INCREMENT,
+    uuid           BINARY(16)     NOT NULL UNIQUE,
+    version        BIGINT         NOT NULL,
+    createdAt      DATETIME(6)    NOT NULL,
+    updatedAt      DATETIME(6),
+
+    number         VARCHAR(32)    NOT NULL,
+    issuedAt       DATETIME(6)    NOT NULL,
+    orderId        BIGINT         NOT NULL,
+    orderUuid      BINARY(16)     NOT NULL,
+    orderDate      DATETIME(6)    NOT NULL,
+    seller         JSON           NOT NULL,
+    buyer          JSON           NOT NULL,
+    invoiceLines   JSON           NOT NULL,   -- "lines" is a MySQL reserved word
+    discountLabel  VARCHAR(255),
+    discountAmount DECIMAL(19, 2) NOT NULL,
+    totalExclTax   DECIMAL(19, 2) NOT NULL,
+    totalVat       DECIMAL(19, 2) NOT NULL,
+    totalInclTax   DECIMAL(19, 2) NOT NULL,
+    currency       VARCHAR(3)     NOT NULL,
+    vatBreakdown   JSON           NOT NULL,
+    paidAt         DATETIME(6),
+    lateIssue      BOOLEAN        NOT NULL,
+    pdfKey         VARCHAR(255),
+    pdfSha256      VARCHAR(64),
+    pdfGeneratedAt DATETIME(6),
+    PRIMARY KEY (id),
+    CONSTRAINT uk_invoice_number UNIQUE (number),
+    CONSTRAINT uk_invoice_order UNIQUE (orderId),
+    INDEX idx_invoice_issued_at (issuedAt),
+    INDEX idx_invoice_pdf_missing (pdfKey, issuedAt),
+    CONSTRAINT fk_invoice_order FOREIGN KEY (orderId) REFERENCES orderTable (id) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4;

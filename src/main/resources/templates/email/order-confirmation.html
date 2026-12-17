@@ -62,6 +62,7 @@
         <div class="summary-item" th:style="'color: ' + ${themeColor}">
             Statut : <span th:text="${orderStatus}">Payée</span>
         </div>
+        <div th:replace="~{email/fragments/vat :: vat-summary}"></div>
     </div>
 
     <p th:text="${nextStep}">Vous recevrez un nouvel email dès que votre commande sera expédiée.</p>

@@ -64,6 +64,7 @@
         <div class="info-item">
             Montant total : <span th:text="${amount}">0.00</span>
         </div>
+        <div th:replace="~{email/fragments/vat :: vat-summary}"></div>
     </div>
 
     <p>Votre commande est en cours de préparation. Vous recevrez un email dès son expédition.</p>

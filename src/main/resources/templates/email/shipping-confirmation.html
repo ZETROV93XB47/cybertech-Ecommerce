@@ -67,7 +67,13 @@
         <div class="info-item">
             Mode de livraison : <span th:text="${shippingType}">Express</span>
         </div>
+        <div class="info-item" th:if="${amount != null}">
+            Montant total TTC : <span th:text="${#numbers.formatDecimal(amount, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">0,00 €</span>
+        </div>
+        <div th:replace="~{email/fragments/vat :: vat-summary}"></div>
     </div>
+
+    <p th:if="${invoiceNumber != null}">Votre facture <strong th:text="${invoiceNumber}">FA-2026-000001</strong> est disponible dans votre espace client, rubrique « Mes factures ».</p>
 
     <p>Vous devriez la recevoir très prochainement.</p>
 

@@ -3,11 +3,14 @@ package com.novatech.cybertech.services.implementation;
 import com.novatech.cybertech.dto.data.NotificationPayload;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.entities.enums.ShippingType;
+import com.novatech.cybertech.entities.valueObjects.VatBreakdownLine;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,4 +31,14 @@ public class ShippingConfirmationPayload implements NotificationPayload {
     private String userName;
     private ShippingType shippingType;
     private ShippingProvider shippingProvider;
+    /** Total paid, VAT included; null in payloads written before invoices existed. */
+    private BigDecimal totalAmount;
+    /** Amount excluding VAT frozen on the order; null on orders without VAT. */
+    private BigDecimal totalExclTax;
+    /** VAT frozen on the order; null on orders without VAT. */
+    private BigDecimal totalVat;
+    /** VAT per rate frozen on the order; null on orders without VAT. */
+    private List<VatBreakdownLine> vatBreakdown;
+    /** Number of the invoice issued with the shipping (docs/invoices.md); null if none. */
+    private String invoiceNumber;
 }

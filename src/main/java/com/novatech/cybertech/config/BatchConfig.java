@@ -16,6 +16,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.novatech.cybertech.constants.CyberTechAppConstants.CLEAN_UP_EXPIRED_STOCK_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.GORSE_SYNC_JOB;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.INVOICE_PDF_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.KEYCLOAK_OUTBOX_RECONCILIATION_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RECOMMENDATION_DIGEST_JOB;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.LOYALTY_POINTS_EXPIRATION_JOB;
@@ -44,6 +45,7 @@ public class BatchConfig {
     private static final String AUTO_INSPECT_RETURNS_TASKLET = "AutoInspectReturnsTasklet";
     private static final String RETRY_RETURN_REFUNDS_TASKLET = "RetryReturnRefundsTasklet";
     private static final String PAYMENT_OUTBOX_RECOVERY_TASKLET = "PaymentOutboxRecoveryTasklet";
+    private static final String INVOICE_PDF_RECOVERY_TASKLET = "InvoicePdfRecoveryTasklet";
 
     private final JobRepository jobRepository;
     private final PlatformTransactionManager platformTransactionManager;
@@ -64,6 +66,7 @@ public class BatchConfig {
     private final AutoInspectReturnsTasklet autoInspectReturnsTasklet;
     private final RetryReturnRefundsTasklet retryReturnRefundsTasklet;
     private final PaymentOutboxRecoveryTasklet paymentOutboxRecoveryTasklet;
+    private final InvoicePdfRecoveryTasklet invoicePdfRecoveryTasklet;
 
     @Value("${cybertech.scheduler.pool-size:4}")
     private int schedulerPoolSize;
@@ -205,6 +208,21 @@ public class BatchConfig {
     public Step loyaltyPointsExpirationStep() {
         return new StepBuilder(LOYALTY_POINTS_EXPIRATION_TASKLET, jobRepository)
                 .tasklet(loyaltyPointsExpirationTasklet, platformTransactionManager)
+                .allowStartIfComplete(true)
+                .build();
+    }
+
+    @Bean(INVOICE_PDF_JOB)
+    public Job invoicePdfJob() {
+        return new JobBuilder(INVOICE_PDF_JOB, jobRepository)
+                .start(invoicePdfRecoveryStep())
+                .build();
+    }
+
+    @Bean(INVOICE_PDF_RECOVERY_TASKLET)
+    public Step invoicePdfRecoveryStep() {
+        return new StepBuilder(INVOICE_PDF_RECOVERY_TASKLET, jobRepository)
+                .tasklet(invoicePdfRecoveryTasklet, platformTransactionManager)
                 .allowStartIfComplete(true)
                 .build();
     }

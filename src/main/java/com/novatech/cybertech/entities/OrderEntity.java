@@ -11,13 +11,16 @@ import io.hypersistence.utils.hibernate.type.json.JsonType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 
 @Entity
@@ -144,6 +147,18 @@ public class OrderEntity extends BaseEntity<Long> {
      */
     @Column(name = "returnedAmount", precision = 19, scale = 2)
     private BigDecimal returnedAmount;
+
+    /**
+     * Invoice of the order, set when it is issued (at shipping, docs/invoices.md); null before.
+     * Kept on the order (not joined on read) so the order response needs no extra query.
+     */
+    @JdbcTypeCode(SqlTypes.UUID)
+    @Column(name = "invoiceUuid")
+    private UUID invoiceUuid;
+
+    /** Number of {@link #invoiceUuid}, e.g. {@code FA-2026-000001}. */
+    @Column(name = "invoiceNumber", length = 32)
+    private String invoiceNumber;
 
     /**
      * VAT per rate, highest rate first (see {@code VatCalculationUtils}). A JSON column, like

@@ -824,6 +824,9 @@ public class OrderManagementServiceImp implements OrderManagementService {
                 .orderStatus(orderEntity.getStatus())
                 .paymentAttemptStatus(paymentAttemptStatus)
                 .totalAmount(totalPrice)
+                .totalExclTax(orderEntity.getTotalExclTax())
+                .totalVat(orderEntity.getTotalVat())
+                .vatBreakdown(orderEntity.getVatBreakdown())
                 .shippingProvider(orderEntity.getShippingProvider())
                 .shippingType(orderEntity.getShippingType())
                 .userContactDto(UserContactUtils.toUserContact(user))
@@ -902,6 +905,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
                         .subtotal(unitPrices.get(product.getUuid()).multiply(BigDecimal.valueOf(quantities.get(product.getUuid()))))
                         .vatRate(vatRates.get(product.getUuid()))
                         .orderEntity(order)
+                        .productName(product.getName())
                         .productEntity(product)
                         .build())
                 .collect(Collectors.toUnmodifiableList());

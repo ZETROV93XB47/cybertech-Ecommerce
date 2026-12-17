@@ -102,6 +102,7 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
                         .quantity(item.getQuantity())
                         .subtotal(item.getProductEntity().getPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
                         .vatRate(OrderPricingUtils.vatRateOf(vatRates, item.getProductEntity()))
+                        .productName(item.getProductEntity().getName())
                         .productEntity(item.getProductEntity())
                         .build())
                 .collect(Collectors.toList());

@@ -6,6 +6,7 @@ import com.novatech.cybertech.entities.enums.EmailTemplateType;
 import com.novatech.cybertech.entities.enums.NotificationSubject;
 import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.services.core.AbstractNotification;
+import com.novatech.cybertech.utils.NotificationVatUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,8 @@ public class ShippingConfirmationNotification extends AbstractNotification {
     private static final String ORDER_ID_KEY = "orderId";
     private static final String SHIPPING_PROVIDER_KEY = "shippingProvider";
     private static final String SHIPPING_TYPE_KEY = "shippingType";
+    private static final String AMOUNT_KEY = "amount";
+    private static final String INVOICE_NUMBER_KEY = "invoiceNumber";
 
     @Override
     protected void prepareContext(final NotificationContext<?> context) {
@@ -29,11 +32,19 @@ public class ShippingConfirmationNotification extends AbstractNotification {
         // so every shipping confirmation sent by the batch had no template and was never delivered.
         context.setSubject(NotificationSubject.SHIPPING_CONFIRMATION.getSubject());
         context.setTemplatePath(EmailTemplateType.SHIPPING_CONFIRMATION.getTemplatePath());
-        context.setTemplateVariables(Map.of(
+        final Map<String, Object> variables = NotificationVatUtils.withVat(Map.of(
                 USER_NAME_KEY, payload.getUserName(),
                 ORDER_ID_KEY, payload.getOrderUuid(),
                 SHIPPING_PROVIDER_KEY, payload.getShippingProvider(),
                 SHIPPING_TYPE_KEY, payload.getShippingType()
-        ));
+        ), payload.getTotalExclTax(), payload.getTotalVat(), payload.getVatBreakdown());
+        // Optional: absent from payloads written before invoices existed (redelivered later).
+        if (payload.getTotalAmount() != null) {
+            variables.put(AMOUNT_KEY, payload.getTotalAmount());
+        }
+        if (payload.getInvoiceNumber() != null) {
+            variables.put(INVOICE_NUMBER_KEY, payload.getInvoiceNumber());
+        }
+        context.setTemplateVariables(variables);
     }
 }

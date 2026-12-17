@@ -98,5 +98,11 @@ public class OrderResponseDto {
     @Schema(description = "Points the reward cost; given back when the order is canceled or refunded. Null without reward.", example = "2500", nullable = true)
     private Integer loyaltyPointsSpent;
 
+    @Schema(description = "Invoice issued when the order shipped (PDF: GET /invoices/{invoiceUuid}/pdf); null before shipping.", nullable = true)
+    private UUID invoiceUuid;
+
+    @Schema(description = "Number of the invoice; null before shipping.", example = "FA-2026-000001", nullable = true)
+    private String invoiceNumber;
+
     private List<OrderItemResponseDto> orderItems;
 }

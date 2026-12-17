@@ -34,6 +34,7 @@
         <org.mapstruct.version>1.6.3</org.mapstruct.version>
         <shedlock.version>6.6.0</shedlock.version>
         <redisson.version>3.50.0</redisson.version>
+        <openhtmltopdf.version>1.2.2</openhtmltopdf.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--
             JaCoCo BUNDLE coverage gate is only meaningful when integration tests have run, since
@@ -205,6 +206,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+        <!-- Invoice PDFs: HTML (Thymeleaf) rendered by openhtmltopdf on PDFBox 3 (LGPL). -->
+        <dependency>
+            <groupId>io.github.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
