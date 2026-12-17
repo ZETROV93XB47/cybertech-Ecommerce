@@ -260,8 +260,12 @@ cybertech.returns.refund-confirmation-delay=1h
 
 ## Session 3 (reste à faire)
 
-- Avoir (bon d'achat) au lieu d'un remboursement, si retenu.
-- Collection Postman du circuit complet, prompt front.
+- Bon d'achat au lieu d'un remboursement : **retenu le 2026-12-17, au choix du client**
+  (remboursement par défaut, bon d'achat s'il le demande à la création du retour). Conçu avec les
+  avoirs comptables dans `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md`
+  (lot C) ; pas encore implémenté.
+- Collection Postman du circuit complet : **faite le 2026-12-17** (dossier `Returns`).
+- Prompt front.
 - Suivi admin des remboursements abandonnés (après `refund-max-attempts`) : aujourd'hui un log
   ERROR seulement.
 

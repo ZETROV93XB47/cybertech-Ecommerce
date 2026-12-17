@@ -62,7 +62,8 @@
   ],
   "variable": [
     { "key": "base_url", "value": "http://localhost:8081", "type": "default" },
-    { "key": "api_version", "value": "1.0", "type": "default" }
+    { "key": "api_version", "value": "1.0", "type": "default" },
+    { "key": "return_uuid", "value": "", "type": "default" }
   ],
   "item": [
     {
@@ -2737,6 +2738,421 @@
       ]
     },
     {
+      "name": "Returns",
+      "description": "Product returns of a DELIVERED order, within 14 days of delivery (`cybertech.returns.window`). Lifecycle: REQUESTED -> APPROVED | REJECTED, APPROVED -> RECEIVED (simulated transit, ~1 h, RETURNS_UPDATE_JOB), RECEIVED -> ACCEPTED | REFUSED_AFTER_INSPECTION, ACCEPTED -> REFUNDED (Stripe `charge.refunded`). WITHDRAWAL is approved at once; other reasons wait for an admin. Locally, a RECEIVED return is auto-inspected after 10 min (`#REFUSE` in the comment = refused). `Request a return` stores the new return's uuid in the collection variable `return_uuid`, used by the other requests. Full rules: `docs/returns.md`.",
+      "item": [
+        {
+          "name": "Request a return (USER)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/returns",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "returns"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderUuid\": \"99999999-aaaa-bbbb-cccc-dddddddddddd\",\n  \"items\": [\n    {\n      \"orderItemUuid\": \"88888888-aaaa-bbbb-cccc-dddddddddddd\",\n      \"quantity\": 1\n    }\n  ],\n  \"reason\": \"WITHDRAWAL\",\n  \"comment\": \"Ne correspond pas à mes attentes\"\n}"
+            },
+            "description": "Sends back some units of one of the caller's DELIVERED orders. `items[].orderItemUuid` is `orderItems[].orderItemUuid` of `Order > Get order by UUID`; the same line twice is summed. Per line, at most the ordered quantity minus the units already in the order's other returns (rejected ones excepted). Reasons: WITHDRAWAL (approved at once, with a return tracking number of the order's carrier), DEFECTIVE, WRONG_ITEM, DAMAGED_IN_TRANSIT (REQUESTED until an admin decides).\n\n- Roles: USER (own orders) or ADMIN\n- Success: 201 with `ReturnRequestResponseDto` (REQUESTED, or APPROVED for WITHDRAWAL); `return_uuid` is saved.\n- Errors: 400 INVALID_REQUEST (missing order / items / reason, quantity <= 0, comment > 1000 chars), 400 RETURN_ITEM_NOT_IN_ORDER, 403 ORDER_DOESNT_BELONGS_TO_USER, 404 ORDER_NOT_FOUND, 409 ORDER_NOT_RETURNABLE (not delivered), 409 RETURN_WINDOW_EXPIRED (> 14 days), 409 RETURN_QUANTITY_EXCEEDED."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Return created\", () => { const b = pm.response.json(); pm.expect(b).to.have.property(\"uuid\"); pm.expect([\"REQUESTED\", \"APPROVED\"]).to.include(b.status); });",
+                  "if (pm.response.code === 200 || pm.response.code === 201) { pm.collectionVariables.set(\"return_uuid\", pm.response.json().uuid); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "My returns (paged)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/returns/mine?page=0&size=20&sort=requestedAt,desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "returns",
+                "mine"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sort",
+                  "value": "requestedAt,desc"
+                }
+              ]
+            },
+            "description": "One page of the caller's returns, every status, as a PagedModel (`{content, page}`).\n\n- Roles: any authenticated user\n- Defaults: page=0, size=20 (max 100), sort=requestedAt,desc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Paged response\", () => pm.expect(pm.response.json()).to.have.property(\"content\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "One of my returns",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/returns/:uuid",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "returns",
+                ":uuid"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "description": "Status, tracking number, refusal reason, refunded amount (`refundAmount`, shipping included in `refundShippingAmount`), restocked items, VAT breakdown of the refund and the dates of each step.\n\n- Roles: any authenticated user (own returns only)\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 404 RETURN_REQUEST_NOT_FOUND (unknown, or another user's)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: list returns (paged, status filter)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns?status=REQUESTED&page=0&size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "REQUESTED"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "All returns. Repeat `status` to filter on several (`status=REQUESTED&status=RECEIVED`); all statuses when absent.\n\n- Role: ADMIN\n- Defaults: page=0, size=20 (max 100), sort=requestedAt,desc.\n- Errors: 400 METHOD_ARGUMENT_TYPE_MISMATCH (unknown status), 403 not ADMIN."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Paged response\", () => pm.expect(pm.response.json()).to.have.property(\"content\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: approve a return",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "description": "REQUESTED -> APPROVED: issues the return tracking number of the order's carrier. The parcel becomes RECEIVED about 1 hour later (simulated transit).\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not REQUESTED), 409 CONCURRENT_MODIFICATION (decided at the same time by someone else)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Approved with a tracking number\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(\"APPROVED\"); pm.expect(b.trackingNumber).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: reject a return",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/reject",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "reject"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Le défaut décrit n'est pas couvert par la garantie\"\n}"
+            },
+            "description": "REQUESTED -> REJECTED with a reason shown to the customer. Its units can be returned again.\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 400 INVALID_REQUEST (blank reason or > 500 chars), 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not REQUESTED), 409 CONCURRENT_MODIFICATION."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Rejected\", () => pm.expect(pm.response.json().status).to.eql(\"REJECTED\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: inspect a return - accept",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/inspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "inspect"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"ACCEPT\"\n}"
+            },
+            "description": "RECEIVED -> ACCEPTED: settles the return. Refund = paid unit prices minus their share of the order's discount; shipping too, and exactly what is left to refund, when every unit of the order is returned. Units back in stock for WITHDRAWAL / WRONG_ITEM (`items[].restocked`), loyalty points earned on them taken back. The Stripe refund is requested right after the commit; the return becomes REFUNDED when Stripe sends `charge.refunded` (locally: `stripe listen`).\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 400 INVALID_REQUEST (missing decision), 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not RECEIVED), 409 CONCURRENT_MODIFICATION (inspected at the same time by someone else or by the local auto-inspection)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Accepted with a refund amount\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(\"ACCEPTED\"); pm.expect(b.refundAmount).to.be.a(\"number\"); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: inspect a return - refuse",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/inspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "inspect"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"REFUSE\",\n  \"refusalReason\": \"Produit rayé, non conforme à l'état de livraison\"\n}"
+            },
+            "description": "RECEIVED -> REFUSED_AFTER_INSPECTION: nothing refunded nor restocked, the products are sent back to the customer. `refusalReason` is required with REFUSE.\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 400 INVALID_REQUEST (REFUSE without refusalReason, or > 500 chars), 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not RECEIVED), 409 CONCURRENT_MODIFICATION."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Refused after inspection\", () => pm.expect(pm.response.json().status).to.eql(\"REFUSED_AFTER_INSPECTION\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Events",
       "description": "Browser-only behavioural events for the recommender (MongoDB, synced to Gorse). Purchases, cart, wishlist and review signals are produced by the backend.",
       "item": [
@@ -2977,9 +3393,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"categoryKey\": \"TABLET\",\n  \"label\": \"Tablets\",\n  \"jsonSchema\": \"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"screenSize\\\":{\\\"type\\\":\\\"number\\\",\\\"minimum\\\":4},\\\"storage\\\":{\\\"type\\\":\\\"integer\\\",\\\"minimum\\\":16}},\\\"required\\\":[\\\"screenSize\\\",\\\"storage\\\"]}\"\n}"
+              "raw": "{\n  \"categoryKey\": \"TABLET\",\n  \"label\": \"Tablets\",\n  \"vatRate\": 20.00,\n  \"jsonSchema\": \"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"screenSize\\\":{\\\"type\\\":\\\"number\\\",\\\"minimum\\\":4},\\\"storage\\\":{\\\"type\\\":\\\"integer\\\",\\\"minimum\\\":16}},\\\"required\\\":[\\\"screenSize\\\",\\\"storage\\\"]}\"\n}"
             },
-            "description": "Registers a brand-new product category. The schema is compiled before saving — a malformed schema is rejected with 400 and nothing is persisted. Once saved, product create/update validates against it immediately.\n\n- Role: ADMIN\n- Success: 201 with `ProductCategorySchemaResponseDto`.\n- Errors: 400 if the schema is malformed or categoryKey is already registered."
+            "description": "Registers a brand-new product category. The schema is compiled before saving — a malformed schema is rejected with 400 and nothing is persisted. Once saved, product create/update validates against it immediately. `vatRate` (percent, 0 to 100, 2 decimals) is optional: 20.00 when absent.\n\n- Role: ADMIN\n- Success: 201 with `ProductCategorySchemaResponseDto`.\n- Errors: 400 if the schema is malformed or categoryKey is already registered."
           },
           "event": [
             {
@@ -3012,9 +3428,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"label\": \"Tablets & E-readers\"\n}"
+              "raw": "{\n  \"label\": \"Tablets & E-readers\",\n  \"vatRate\": 20.00\n}"
             },
-            "description": "PATCH — only supplied fields are updated. A new `jsonSchema` is re-compiled before saving.\n\n- Role: ADMIN\n- Success: 200 with `ProductCategorySchemaResponseDto`.\n- Errors: 400 if the schema is malformed or categoryKey is unregistered."
+            "description": "PATCH — only supplied fields are updated. A new `jsonSchema` is re-compiled before saving. A new `vatRate` (0 to 100, 2 decimals, else 400) applies to orders placed from then on; existing orders keep their rate.\n\n- Role: ADMIN\n- Success: 200 with `ProductCategorySchemaResponseDto`.\n- Errors: 400 if the schema is malformed or categoryKey is unregistered."
           },
           "event": [
             {

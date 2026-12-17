@@ -52,6 +52,7 @@ A typical end-to-end smoke test:
 7. **Poll** - `Order > Get order status by UUID` until status is `PAID` / `SHIPPED`.
 8. **Review** - once delivered, `Review > List reviewable products (USER)` then `Review > Create review (USER)`.
 9. **Cancel (alt)** - `Order > Cancel order` if you want to abort before the order ships.
+10. **Return (alt)** - once the order is `DELIVERED` (less than 14 days ago): `Returns > Request a return (USER)` with `orderItems[].orderItemUuid` from `Order > Get order by UUID`. The new return's uuid lands in the collection variable `return_uuid`. A `WITHDRAWAL` is approved at once; other reasons need `Returns > Admin: approve a return`. About 1 hour later the parcel is `RECEIVED` (`RETURNS_UPDATE_JOB`); inspect it with `Returns > Admin: inspect a return - accept` (or wait for the local auto-inspection, 10 min). The Stripe refund follows; `charge.refunded` (via `stripe listen`) turns the return `REFUNDED`. Follow it with `Returns > One of my returns`.
 
 ## Public vs ADMIN
 
@@ -67,7 +68,7 @@ Public (no token):
 
 ADMIN-only (caller must have `ROLE_ADMIN`):
 
-- Everything under `/api/v1/services/admin/**`: users (CRUD + role change + synthetic signup), products, product category schemas, discount campaigns (CRUD), orders (paged list, synthetic order, delete) and bank cards (paged list, get-by-uuid, delete — no admin create / update: cards are only added and edited by their owner)
+- Everything under `/api/v1/services/admin/**`: users (CRUD + role change + synthetic signup), products, product category schemas, discount campaigns (CRUD), orders (paged list, synthetic order, delete), returns (list, approve, reject, inspect) and bank cards (paged list, get-by-uuid, delete — no admin create / update: cards are only added and edited by their owner)
 
 Everything else is `USER` or `ADMIN` and ownership-checked at the service layer.
 
