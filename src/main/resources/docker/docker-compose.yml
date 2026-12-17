@@ -184,7 +184,7 @@ services:
       - ecommerce-net
 
   stripe:
-    image: stripe/stripe-cli:v1.37.1
+    image: stripe/stripe-cli:v1.55.14
     container_name: stripe-cli
     restart: unless-stopped
     command: >

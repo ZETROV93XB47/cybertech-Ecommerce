@@ -3,5 +3,5 @@ name: stripe
 description: Stripe CLI webhook listener
 type: application
 version: 0.1.0
-appVersion: "1.37.1"
+appVersion: "1.55.14"
 

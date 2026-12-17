@@ -43,3 +43,5 @@ src/main/java/com/novatech/cybertech/utils/scrapper/images/
 src/main/java/com/novatech/cybertech/utils/scrapper/products.json
 src/main/java/com/novatech/cybertech/utils/scrapper/urls_*.json
 src/main/java/com/novatech/cybertech/utils/scrapper/*.tmp
+/src/main/java/com/novatech/cybertech/utils/scrapper/products - Copy (2).json
+/src/main/java/com/novatech/cybertech/utils/scrapper/products - Copy.json

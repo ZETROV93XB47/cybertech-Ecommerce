@@ -102,7 +102,7 @@ Le projet est **observable** (Loki + Grafana en cluster), **testé** (1 681 test
 
 | Outil | Rôle |
 |---|---|
-| **Stripe CLI** v1.37.1 | Forward des webhooks vers le backend en dev |
+| **Stripe CLI** v1.55.14 | Forward des webhooks vers le backend en dev |
 | **RustFS** | Stockage S3 compatible local pour les images produit |
 | **Mailpit** | Serveur SMTP dev + UI de revue des emails |
 | **Moderation API** (Flask + `unitary/toxic-bert`) | Modération NLP des reviews, exposée sur :5000 |

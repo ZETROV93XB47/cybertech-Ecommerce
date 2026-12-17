@@ -1,5 +1,5 @@
 stripe:
-  image: stripe/stripe-cli:v1.37.1
+  image: stripe/stripe-cli:v1.55.14
   # API Key - DOIT être fourni via --set ou secrets
   # Exemple: helm install stripe-release ./stripe-chart --set stripe.apiKey=sk_test_xxx
   apiKey: ""  # À passer via variable d'environnement ou secret
