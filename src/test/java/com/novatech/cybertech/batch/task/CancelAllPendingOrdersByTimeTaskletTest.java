@@ -1,5 +1,6 @@
 package com.novatech.cybertech.batch.task;
 
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.batch.base.BaseTasklet;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -66,6 +67,9 @@ class CancelAllPendingOrdersByTimeTaskletTest {
 
     @Mock
     private LoyaltyService loyaltyService;
+
+    @Mock
+    private StoreCreditService storeCreditService;
 
     @InjectMocks
     private CancelAllPendingOrdersByTimeTasklet tasklet;
@@ -167,6 +171,18 @@ class CancelAllPendingOrdersByTimeTaskletTest {
             assertThat(grouped).hasSize(2);
             assertThat(grouped.get("a@example.com")).containsExactlyInAnyOrder(o1.getUuid(), o2.getUuid());
             assertThat(grouped.get("b@example.com")).containsExactly(o3.getUuid());
+        }
+
+        @Test
+        @DisplayName("gives back the store credit spent on each cancelled order")
+        void restoresStoreCredit() throws Exception {
+            final OrderEntity o1 = orderForUser("a@example.com");
+            when(orderRepository.findByStatusAndOrderDateBefore(eq(OrderStatus.PAYMENT_FAILED), any(LocalDateTime.class)))
+                    .thenReturn(List.of(o1));
+
+            tasklet.execute(stepContribution, stepArguments);
+
+            org.mockito.Mockito.verify(storeCreditService).restoreAllForOrder(o1);
         }
 
         @Test

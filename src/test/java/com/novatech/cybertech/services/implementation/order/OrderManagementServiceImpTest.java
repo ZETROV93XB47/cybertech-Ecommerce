@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.services.core.VatRateService;
 import com.novatech.cybertech.dto.data.OrderEventDto;
@@ -147,6 +148,9 @@ class OrderManagementServiceImpTest {
 
     /** Unstubbed: returns no rate, so every line is priced at the default 20 %. */
     @Mock VatRateService vatRateService;
+
+    @Mock
+    private StoreCreditService storeCreditService;
 
     @InjectMocks OrderManagementServiceImp service;
 
@@ -402,6 +406,37 @@ class OrderManagementServiceImpTest {
         }
 
         @Test
+        @DisplayName("store credit applied: the card is charged only the rest")
+        void storeCredit_partial_chargesCardPartOnly() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("50.00")).build();
+            final OrderEntity order = placedOrder(product, 2, new Money(new BigDecimal("100.00"), CurrencyCode.EUR));
+            order.setStoreCreditAmount(new BigDecimal("30.00"));
+            when(orderCreationTransactionalDelegate.createAndReserveStock(any(OrderPlacingRequestDto.class), eq(keycloakId))).thenReturn(order);
+            when(paymentService.processPayment(any(), any(), any(), anyString())).thenReturn(paymentWith(PaymentAttemptStatus.SUCCESS,
+                    TransactionType.PAYMENT, PaymentType.VISA, new Money(new BigDecimal("70.00"), CurrencyCode.EUR), LocalDateTime.now()));
+
+            service.placeOrder(OrderDtoFixtures.aValidPlaceOrderRequestBuilder().useStoreCredit(true).build(), jwt);
+
+            verify(paymentService).processPayment(eq(order), any(), eq(new Money(new BigDecimal("70.00"), CurrencyCode.EUR)), anyString());
+        }
+
+        @Test
+        @DisplayName("paid in full by store credit (delegate returned it PAID): no card payment, creation event still published")
+        void storeCredit_full_noCardPayment() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("50.00")).build();
+            final OrderEntity order = placedOrder(product, 2, new Money(new BigDecimal("100.00"), CurrencyCode.EUR));
+            order.setStoreCreditAmount(new BigDecimal("100.00"));
+            order.setStatus(OrderStatus.PAID);
+            when(orderCreationTransactionalDelegate.createAndReserveStock(any(OrderPlacingRequestDto.class), eq(keycloakId))).thenReturn(order);
+
+            service.placeOrder(OrderDtoFixtures.aValidPlaceOrderRequestBuilder().useStoreCredit(true).build(), jwt);
+
+            verifyNoInteractions(paymentService);
+            verify(stockService, never()).releaseStock(any());
+            verify(eventPublisher).publishEvent(any(OrderCreatedEvent.class));
+        }
+
+        @Test
         @DisplayName("idempotency key context includes productUuid:quantity from the order's own persisted items")
         void idempotencyKey_derivedFromOrderItemsWithQuantity() {
             final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().build();
@@ -513,6 +548,112 @@ class OrderManagementServiceImpTest {
             verify(stockService, never()).resizeReservation(any(), any());
             verify(stockService, never()).releaseStock(any());
             verify(orderRepository, never()).save(any());
+        }
+
+        private void priceAt(final String total) {
+            when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class), any()))
+                    .thenReturn(PriceCalculationResultDto.builder()
+                            .baseAmount(new BigDecimal(total)).discountAmount(BigDecimal.ZERO)
+                            .finalAmount(new BigDecimal(total)).currencyCode(CurrencyCode.EUR)
+                            .discountKey(NO_DISCOUNT_KEY).build());
+        }
+
+        private void restoreLowersTheOrder() {
+            when(storeCreditService.restoreForOrder(any(), any())).thenAnswer(inv -> {
+                final OrderEntity o = inv.getArgument(0);
+                o.setStoreCreditAmount(o.getStoreCreditAmount().subtract(inv.getArgument(1)));
+                return inv.getArgument(1);
+            });
+        }
+
+        @Test
+        @DisplayName("store credit: reduction beyond the card part -> card refunded in full, the rest given back to the store credit")
+        void negativeDelta_cardFirstThenStoreCredit() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("20.00")).build();
+            final OrderEntity order = prepareOrder(OrderStatus.PAID, new BigDecimal("100.00"),
+                    List.of(paymentWith(PaymentAttemptStatus.SUCCESS, TransactionType.PAYMENT, PaymentType.VISA,
+                            new Money(new BigDecimal("30.00"), CurrencyCode.EUR), LocalDateTime.now())));
+            order.setStoreCreditAmount(new BigDecimal("70.00"));
+            when(orderRepository.lockByUuid(order.getUuid())).thenReturn(Optional.of(order));
+            when(productRepository.findAllByUuidIn(any())).thenReturn(List.of(product));
+            when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            priceAt("20.00");
+            restoreLowersTheOrder();
+            when(paymentService.refund(any(), any(), any(), anyString()))
+                    .thenReturn(paymentWith(PaymentAttemptStatus.SUCCESS, TransactionType.REFUND, PaymentType.VISA,
+                            new Money(new BigDecimal("30.00"), CurrencyCode.EUR), LocalDateTime.now()));
+
+            service.updateOrder(requestFor(order.getUuid(), product, 1), jwt);
+
+            verify(storeCreditService).restoreForOrder(order, new BigDecimal("50.00"));
+            final ArgumentCaptor<Money> moneyCap = ArgumentCaptor.forClass(Money.class);
+            verify(paymentService).refund(eq(order), eq(PaymentType.VISA), moneyCap.capture(), anyString());
+            assertThat(moneyCap.getValue().getAmount()).isEqualByComparingTo("30.00");
+            assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("20.00");
+        }
+
+        @Test
+        @DisplayName("store credit: order paid by store credit only, reduced -> given back to the store credit, no card refund, stays PAID")
+        void negativeDelta_storeCreditOnly() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("40.00")).build();
+            final OrderEntity order = prepareOrder(OrderStatus.PAID, new BigDecimal("100.00"), null);
+            order.setStoreCreditAmount(new BigDecimal("100.00"));
+            when(orderRepository.lockByUuid(order.getUuid())).thenReturn(Optional.of(order));
+            when(productRepository.findAllByUuidIn(any())).thenReturn(List.of(product));
+            when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            priceAt("40.00");
+            restoreLowersTheOrder();
+
+            service.updateOrder(requestFor(order.getUuid(), product, 1), jwt);
+
+            verify(storeCreditService).restoreForOrder(order, new BigDecimal("60.00"));
+            verify(paymentService, never()).refund(any(), any(), any(), anyString());
+            verify(paymentService, never()).processPayment(any(), any(), any(), anyString());
+            verify(stockService).commitStock(order.getUuid());
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        }
+
+        @Test
+        @DisplayName("store credit: raised order -> the complement is charged on the card, the store credit is untouched")
+        void positiveDelta_storeCredit_complementOnCard() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("150.00")).build();
+            final OrderEntity order = prepareOrder(OrderStatus.PAID, new BigDecimal("100.00"),
+                    List.of(paymentWith(PaymentAttemptStatus.SUCCESS, TransactionType.PAYMENT, PaymentType.VISA,
+                            new Money(new BigDecimal("40.00"), CurrencyCode.EUR), LocalDateTime.now())));
+            order.setStoreCreditAmount(new BigDecimal("60.00"));
+            when(orderRepository.lockByUuid(order.getUuid())).thenReturn(Optional.of(order));
+            when(productRepository.findAllByUuidIn(any())).thenReturn(List.of(product));
+            when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            priceAt("150.00");
+            when(paymentService.processPayment(any(), any(), any(), anyString()))
+                    .thenReturn(paymentWith(PaymentAttemptStatus.SUCCESS, TransactionType.PAYMENT, PaymentType.VISA,
+                            new Money(new BigDecimal("50.00"), CurrencyCode.EUR), LocalDateTime.now()));
+
+            service.updateOrder(requestFor(order.getUuid(), product, 1), jwt);
+
+            final ArgumentCaptor<Money> moneyCap = ArgumentCaptor.forClass(Money.class);
+            verify(paymentService).processPayment(eq(order), eq(PaymentType.VISA), moneyCap.capture(), anyString());
+            assertThat(moneyCap.getValue().getAmount()).isEqualByComparingTo("50.00");
+            verifyNoInteractions(storeCreditService);
+        }
+
+        @Test
+        @DisplayName("store credit: zero delta while the card part is still in flight -> 409, never PAID behind the webhook's back")
+        void zeroDelta_cardInFlight_throws() {
+            final ProductEntity product = ProductEntityBuilder.aValidProductBuilder().price(new BigDecimal("30.00")).build();
+            final OrderEntity order = prepareOrder(OrderStatus.AWAITING_PAYMENT, new BigDecimal("100.00"),
+                    List.of(paymentWith(PaymentAttemptStatus.PROCESSING, TransactionType.PAYMENT, PaymentType.VISA,
+                            new Money(new BigDecimal("70.00"), CurrencyCode.EUR), LocalDateTime.now())));
+            order.setStoreCreditAmount(new BigDecimal("30.00"));
+            when(orderRepository.lockByUuid(order.getUuid())).thenReturn(Optional.of(order));
+            when(productRepository.findAllByUuidIn(any())).thenReturn(List.of(product));
+            when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            priceAt("30.00");
+
+            assertThatThrownBy(() -> service.updateOrder(requestFor(order.getUuid(), product, 1), jwt))
+                    .isInstanceOf(PaymentAlreadyCompletedForThisOrderException.class);
+            verify(stockService, never()).commitStock(any());
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.AWAITING_PAYMENT);
         }
 
         @Test
@@ -998,6 +1139,21 @@ class OrderManagementServiceImpTest {
         }
 
         @Test
+        @DisplayName("store credit applied at placement: only the card part is retried")
+        void storeCredit_retriesCardPartOnly() {
+            final OrderEntity order = orderWithLastAttempt(OrderStatus.PAYMENT_FAILED, PaymentType.VISA, new BigDecimal("100.00"));
+            order.setStoreCreditAmount(new BigDecimal("25.00"));
+            when(orderRepository.findByUuid(order.getUuid())).thenReturn(Optional.of(order));
+            when(paymentService.processPayment(any(), any(), any(), anyString())).thenReturn(
+                    paymentWith(PaymentAttemptStatus.SUCCESS, TransactionType.PAYMENT, PaymentType.VISA,
+                            new Money(new BigDecimal("75.00"), CurrencyCode.EUR), LocalDateTime.now()));
+
+            service.retryPayment(order.getUuid(), jwt);
+
+            verify(paymentService).processPayment(eq(order), eq(PaymentType.VISA), eq(new Money(new BigDecimal("75.00"), CurrencyCode.EUR)), anyString());
+        }
+
+        @Test
         @DisplayName("persists AWAITING_PAYMENT before charging, so a status poll no longer reads the previous PAYMENT_FAILED")
         void persistsAwaitingPaymentBeforeCharging() {
             final OrderEntity order = orderWithLastAttempt(OrderStatus.PAYMENT_FAILED, PaymentType.VISA, new BigDecimal("100.00"));
@@ -1287,7 +1443,9 @@ class OrderManagementServiceImpTest {
 
             service.deleteByUUID(o.getUuid(), jwt);
 
-            final InOrder ord = inOrder(stockService, orderRepository);
+            final InOrder ord = inOrder(storeCreditService, stockService, orderRepository);
+            // Store credit given back before the row (its movements reference it) goes.
+            ord.verify(storeCreditService).restoreAllForOrder(o);
             ord.verify(orderRepository).deleteByUuid(o.getUuid());
             ord.verify(stockService).releaseStock(o.getUuid());
         }

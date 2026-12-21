@@ -1,5 +1,13 @@
 # Plan
 
+- [x] **Session du 2026-12-22 — TVA 2/2, lot C2 : utiliser le bon d'achat au paiement** (estimé ~2 h ; les retours d'une commande payée en partie par bon = lot C2b, session suivante). `mvnw test` 3 360 / 0 échec / 17 ignorés ; `OrderFlowIT` 21/21, `ReturnFlowIT` 12/12, `InvoiceFlowIT` 3/3.
+  - [x] `StoreCreditTransactionType` `USE` / `RESTORE`, lien `orderId` sur `storeCreditTable`, `orderTable.storeCreditAmount` ; `StoreCreditService` : solde utilisable, dépense sur une commande (lots verrouillés, ceux qui expirent d'abord), restitution partielle ou totale (idempotente) ; tests.
+  - [x] Devis : `useStoreCredit` → `storeCreditBalance`, `storeCreditApplied`, `amountToPay` ; tests.
+  - [x] Commande : dépense à la création, Stripe débite `total − bon` ; bon couvrant tout → `PAID` sans PaymentIntent (même transition que le webhook) ; `retryPayment` sur la part carte ; tests.
+  - [x] Restitution : annulation, annulation automatique (job), suppression, remboursement total (webhook) ; `updateOrder` : payé = carte + bon, baisse remboursée d'abord sur la carte puis rendue au bon ; tests.
+  - [x] Facture : « Payé par bon d'achat : x € » (instantané + PDF + DTO) ; tests.
+  - [x] IT bout en bout, `mvnw test` vert, docs, Postman, schéma, `progress.md`, commit.
+
 - [x] **Session du 2026-12-17 (soir) — TVA 2/2, lot C1 : gagner un bon d'achat au retour** (estimé ~2 h ; l'utilisation du bon au paiement = lot C2, session suivante). `mvnw test` 3 331 / 0 échec / 17 ignorés ; `ReturnFlowIT` 12/12, `InvoiceFlowIT` 3/3.
   - [x] `RefundMethod` (`CARD` défaut, `STORE_CREDIT`) sur `ReturnRequestCreateDto` / `ReturnRequestEntity` / `ReturnRequestResponseDto` ; tests.
   - [x] `StoreCreditTransactionEntity` (`storeCreditTable` : CREDIT / EXPIRE, lots avec reste et expiration 12 mois), repository, `StoreCreditService(Imp)` (crédit d'un retour idempotent, solde, historique, expiration d'un lot) ; tests.

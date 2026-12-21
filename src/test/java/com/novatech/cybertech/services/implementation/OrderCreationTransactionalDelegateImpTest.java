@@ -1,5 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.DiscountContext;
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.entities.enums.DiscountCalculationType;
@@ -111,10 +113,16 @@ class OrderCreationTransactionalDelegateImpTest {
     @Mock
     private VatRateService vatRateService;
 
+    @Mock
+    private StoreCreditService storeCreditService;
+
+    @Mock
+    private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
+
     @BeforeEach
     void setUp() {
         delegate = new OrderCreationTransactionalDelegateImp(
-                userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService, vatRateService);
+                userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, orderPriceCalculationService, discountCampaignService, loyaltyService, vatRateService, storeCreditService, paymentConfirmationDelegate);
         keycloakId = "kc-" + UUID.randomUUID();
 
         lenient().when(orderPriceCalculationService.calculate(any(PriceCalculationRequestDto.class)))
@@ -358,6 +366,59 @@ class OrderCreationTransactionalDelegateImpTest {
         delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
 
         assertThat(cap.getValue().getStatus()).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+    }
+
+    @Test
+    @DisplayName("useStoreCredit: the credit is spent up to the total; partial cover leaves the order AWAITING_PAYMENT for the card")
+    void storeCredit_partial_spentAndCardPaysTheRest() {
+        final ProductEntity product = ProductEntityBuilder.aValidProduct();
+        final UserEntity user = userWithCart(product, 1);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(storeCreditService.spendOnOrder(any(), any())).thenAnswer(inv -> {
+            inv.<OrderEntity>getArgument(0).setStoreCreditAmount(new BigDecimal("4.00"));
+            return new BigDecimal("4.00");
+        });
+
+        final OrderEntity order = delegate.createAndReserveStock(
+                OrderDtoFixtures.aValidPlaceOrderRequestBuilder().useStoreCredit(true).build(), keycloakId);
+
+        verify(storeCreditService).spendOnOrder(order, new BigDecimal("10.00"));
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.AWAITING_PAYMENT);
+        verifyNoInteractions(paymentConfirmationDelegate);
+    }
+
+    @Test
+    @DisplayName("useStoreCredit covering the total: PAID at once through the webhook's transition, after the stock reservation")
+    void storeCredit_full_markedPaid() {
+        final ProductEntity product = ProductEntityBuilder.aValidProduct();
+        final UserEntity user = userWithCart(product, 1);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(storeCreditService.spendOnOrder(any(), any())).thenAnswer(inv -> {
+            inv.<OrderEntity>getArgument(0).setStoreCreditAmount(new BigDecimal("10.00"));
+            return new BigDecimal("10.00");
+        });
+
+        final OrderEntity order = delegate.createAndReserveStock(
+                OrderDtoFixtures.aValidPlaceOrderRequestBuilder().useStoreCredit(true).build(), keycloakId);
+
+        final InOrder inOrder = inOrder(stockService, paymentConfirmationDelegate);
+        inOrder.verify(stockService).reserveStock(any(), any());
+        inOrder.verify(paymentConfirmationDelegate).markPaidWithinTransaction(order);
+    }
+
+    @Test
+    @DisplayName("without useStoreCredit: the store credit is never touched")
+    void noStoreCredit_untouched() {
+        final ProductEntity product = ProductEntityBuilder.aValidProduct();
+        final UserEntity user = userWithCart(product, 1);
+        when(userRepository.findByKeycloakId(keycloakId)).thenReturn(Optional.of(user));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        delegate.createAndReserveStock(OrderDtoFixtures.aValidPlaceOrderRequest(), keycloakId);
+
+        verifyNoInteractions(storeCreditService, paymentConfirmationDelegate);
     }
 
     @Test

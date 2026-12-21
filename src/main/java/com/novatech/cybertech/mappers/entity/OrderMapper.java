@@ -63,6 +63,8 @@ public interface OrderMapper {
     @Mapping(target = "returnedAmount", expression = "java(orderEntity.getReturnedAmount() != null ? orderEntity.getReturnedAmount() : java.math.BigDecimal.ZERO)")
     @Mapping(target = "shippingAddress", expression = "java(mapAddressToString(orderEntity.getShippingAddress()))")
     @Mapping(target = "vatBreakdown", expression = "java(mapVatBreakdown(orderEntity.getVatBreakdown()))")
+    @Mapping(target = "storeCreditAmount", expression = "java(com.novatech.cybertech.utils.OrderPaymentUtils.storeCreditOf(orderEntity))")
+    @Mapping(target = "cardAmount", expression = "java(orderEntity.getTotalAmount() != null ? com.novatech.cybertech.utils.OrderPaymentUtils.cardAmountDue(orderEntity) : null)")
     OrderResponseDto mapFromEntityToResponseDto(final OrderEntity orderEntity);
 
     @Mapping(target = "orderItemUuid", source = "uuid")

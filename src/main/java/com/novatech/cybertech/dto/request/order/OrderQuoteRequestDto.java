@@ -39,4 +39,7 @@ public class OrderQuoteRequestDto {
 
     @Schema(description = "Loyalty tier whose reward to use (GET /loyalty/tiers); its points are spent when the order is placed. Never combined with a campaign: discountKey must then be NO_DISCOUNT.", example = "GOLD", nullable = true)
     private String loyaltyTierKey;
+
+    @Schema(description = "Pay with the caller's store credit (GET /store-credit/me) up to the total; the card pays the rest. A means of payment, combinable with a campaign or a reward: the VAT is unchanged.", defaultValue = "false")
+    private boolean useStoreCredit;
 }

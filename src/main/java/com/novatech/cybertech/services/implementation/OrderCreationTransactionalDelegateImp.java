@@ -22,8 +22,11 @@ import com.novatech.cybertech.repositories.UserRepository;
 import com.novatech.cybertech.services.core.DiscountCampaignService;
 import com.novatech.cybertech.services.core.OrderCreationTransactionalDelegate;
 import com.novatech.cybertech.services.core.OrderPriceCalculationService;
+import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
 import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.VatRateService;
+import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.novatech.cybertech.utils.OrderPricingUtils;
 import com.novatech.cybertech.validator.core.OrderValidator;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +62,8 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
     private final DiscountCampaignService discountCampaignService;
     private final LoyaltyService loyaltyService;
     private final VatRateService vatRateService;
+    private final StoreCreditService storeCreditService;
+    private final OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
 
     @Override
     @Transactional
@@ -138,6 +143,11 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
 
         // Spend the reward's points now, in this transaction: a failure below rolls them back too.
         loyaltyService.redeem(savedOrder);
+        // Same for the store credit, a means of payment: the card is charged only the rest.
+        if (req.isUseStoreCredit()) {
+            storeCreditService.spendOnOrder(savedOrder, savedOrder.getTotalAmount().getAmount());
+            orderRepository.save(savedOrder);
+        }
 
         // Reserve stock (throws -> this transaction rolls back, nothing committed).
         stockService.reserveStock(orderUuid, quantities);
@@ -154,6 +164,12 @@ public class OrderCreationTransactionalDelegateImp implements OrderCreationTrans
         // this transaction has committed — see OrderManagementServiceImp#placeOrder.
         cart.getCartItems().clear();
         log.info("Order {} saved as AWAITING_PAYMENT, stock reserved, cart {} emptied", orderUuid, cart.getUuid());
+
+        // Paid in full by store credit: no PaymentIntent, PAID now through the same transition as
+        // the payment webhook (stock committed — a Redis write, hence last — and notification).
+        if (OrderPaymentUtils.storeCreditOf(savedOrder).signum() > 0 && OrderPaymentUtils.cardAmountDue(savedOrder).signum() == 0) {
+            paymentConfirmationDelegate.markPaidWithinTransaction(savedOrder);
+        }
 
         return savedOrder;
     }

@@ -114,8 +114,16 @@
 </table>
 
 <div class="note">
-    <div th:if="${invoice.paidAt != null}" th:text="'Facture acquittée : payée par carte bancaire le ' + ${#temporals.format(invoice.paidAt, 'dd/MM/yyyy')} + '.'">Payée</div>
-    <div th:if="${invoice.paidAt == null}">Facture acquittée : payée par carte bancaire.</div>
+    <th:block th:if="${invoice.paidByStoreCredit == null}">
+        <div th:if="${invoice.paidAt != null}" th:text="'Facture acquittée : payée par carte bancaire le ' + ${#temporals.format(invoice.paidAt, 'dd/MM/yyyy')} + '.'">Payée</div>
+        <div th:if="${invoice.paidAt == null}">Facture acquittée : payée par carte bancaire.</div>
+    </th:block>
+    <th:block th:if="${invoice.paidByStoreCredit != null}">
+        <div th:text="'Facture acquittée' + (${invoice.paidAt != null} ? ' le ' + ${#temporals.format(invoice.paidAt, 'dd/MM/yyyy')} : '') + '.'">Facture acquittée.</div>
+        <div class="store-credit" th:text="'Payé par bon d\'achat : ' + ${#numbers.formatDecimal(invoice.paidByStoreCredit, 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">Payé par bon d'achat : 0,00 €</div>
+        <div th:if="${invoice.totalInclTax.compareTo(invoice.paidByStoreCredit) > 0}"
+             th:text="'Payé par carte bancaire : ' + ${#numbers.formatDecimal(invoice.totalInclTax.subtract(invoice.paidByStoreCredit), 1, 'WHITESPACE', 2, 'COMMA')} + ' €'">Payé par carte bancaire : 0,00 €</div>
+    </th:block>
     <div>Montants en euros. La TVA est calculée après remise ; les frais de livraison suivent le taux principal de la commande.</div>
     <div class="late" th:if="${invoice.lateIssue}">Facture établie a posteriori.</div>
 </div>

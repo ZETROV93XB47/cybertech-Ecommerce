@@ -84,6 +84,7 @@ public class InvoiceServiceImp implements InvoiceService {
                 .totalInclTax(order.getTotalAmount().getAmount())
                 .currency(order.getTotalAmount().getCurrencyCode().name())
                 .vatBreakdown(vatBreakdown)
+                .paidByStoreCredit(InvoiceSnapshotUtils.paidByStoreCreditOf(order))
                 .paidAt(order.getPaidAt())
                 .lateIssue(lateIssue)
                 .build();

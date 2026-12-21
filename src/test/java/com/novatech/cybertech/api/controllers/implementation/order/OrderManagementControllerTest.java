@@ -272,7 +272,8 @@ class OrderManagementControllerTest {
                          "vatBreakdown":[
                            {"rate":20.00,"taxableAmount":90.28,"vatAmount":18.05,"amountInclTax":108.33},
                            {"rate":5.50,"taxableAmount":44.24,"vatAmount":2.43,"amountInclTax":46.67}],
-                         "currency":"EUR","loyaltyTierKey":null,"loyaltyPointsCost":null}
+                         "currency":"EUR","loyaltyTierKey":null,"loyaltyPointsCost":null,
+                         "storeCreditBalance":null,"storeCreditApplied":null,"amountToPay":null}
                         """, STRICT))
                 .andExpect(jsonPath("$.vatBreakdown[1].rate").value(5.50));
     }

@@ -61,4 +61,13 @@ public class OrderQuoteResponseDto {
 
     @Schema(description = "Points the reward would cost; null without reward.", example = "2500", nullable = true)
     private Integer loyaltyPointsCost;
+
+    @Schema(description = "Store credit the caller can spend now, shown whether or not useStoreCredit is set.", example = "500.00")
+    private BigDecimal storeCreditBalance;
+
+    @Schema(description = "Store credit applied when useStoreCredit is set: min(storeCreditBalance, totalAmount); 0 otherwise.", example = "500.00")
+    private BigDecimal storeCreditApplied;
+
+    @Schema(description = "What the card would be charged: totalAmount - storeCreditApplied. 0 means no card payment.", example = "30.00")
+    private BigDecimal amountToPay;
 }

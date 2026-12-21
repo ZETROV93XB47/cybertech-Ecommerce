@@ -98,6 +98,12 @@ public class OrderResponseDto {
     @Schema(description = "Points the reward cost; given back when the order is canceled or refunded. Null without reward.", example = "2500", nullable = true)
     private Integer loyaltyPointsSpent;
 
+    @Schema(description = "Part of totalAmount paid with store credit (net of what was given back); 0 without.", example = "500.00")
+    private BigDecimal storeCreditAmount;
+
+    @Schema(description = "Part of totalAmount paid (or to pay) by card: totalAmount - storeCreditAmount.", example = "30.00")
+    private BigDecimal cardAmount;
+
     @Schema(description = "Invoice issued when the order shipped (PDF: GET /invoices/{invoiceUuid}/pdf); null before shipping.", nullable = true)
     private UUID invoiceUuid;
 

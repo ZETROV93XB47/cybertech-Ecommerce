@@ -7,6 +7,7 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -34,6 +35,13 @@ public class InvoiceEntity extends BillingDocumentEntity {
     @OnDelete(action = OnDeleteAction.CASCADE)
     @JoinColumn(name = "orderId", nullable = false, unique = true, foreignKey = @ForeignKey(name = "fk_invoice_order"))
     private OrderEntity order;
+
+    /**
+     * Part of {@code totalInclTax} paid with store credit, copied from the order; null without. A
+     * means of payment: the totals and the VAT are the full ones (multi-purpose voucher).
+     */
+    @Column(name = "paidByStoreCredit", precision = 19, scale = 2)
+    private BigDecimal paidByStoreCredit;
 
     /** When the order was paid (by card); null if the order carries no payment date. */
     @Column(name = "paidAt")

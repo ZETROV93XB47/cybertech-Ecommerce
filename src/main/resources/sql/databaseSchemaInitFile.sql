@@ -813,20 +813,32 @@ CREATE TABLE storeCreditTable
     updatedAt       DATETIME(6),
     version         BIGINT         NOT NULL,
     userId          BIGINT         NOT NULL,
-    type            VARCHAR(20)    NOT NULL, -- CREDIT | EXPIRE
+    type            VARCHAR(20)    NOT NULL, -- CREDIT | EXPIRE | USE | RESTORE
     amount          DECIMAL(19, 2) NOT NULL, -- signé, TTC
     remainingAmount DECIMAL(19, 2),          -- CREDIT : reste non utilisé
     expiresAt       DATETIME(6),             -- CREDIT : fin de validité (12 mois)
     occurredAt      DATETIME(6)    NOT NULL,
     returnRequestId BIGINT,                  -- CREDIT : retour remboursé en bon d'achat
-    lotId           BIGINT,                  -- EXPIRE : lot expiré
+    orderId         BIGINT,                  -- USE / RESTORE : commande payée avec le bon
+    lotId           BIGINT,                  -- EXPIRE / USE / RESTORE : lot concerné
     description     VARCHAR(255),
     PRIMARY KEY (id),
     CONSTRAINT uk_store_credit_uuid UNIQUE (uuid),
     CONSTRAINT uk_store_credit_return_request UNIQUE (returnRequestId),
     INDEX idx_store_credit_user_occurred (userId, occurredAt),
     INDEX idx_store_credit_lot_expiry (type, remainingAmount, expiresAt),
+    INDEX idx_store_credit_order (orderId),
     CONSTRAINT fk_store_credit_user FOREIGN KEY (userId) REFERENCES userTable (id) ON DELETE CASCADE,
-    CONSTRAINT fk_store_credit_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE SET NULL
+    CONSTRAINT fk_store_credit_return_request FOREIGN KEY (returnRequestId) REFERENCES returnRequestTable (id) ON DELETE SET NULL,
+    CONSTRAINT fk_store_credit_order FOREIGN KEY (orderId) REFERENCES orderTable (id) ON DELETE SET NULL
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4;
+
+-- ============================================================================================
+-- TVA 2/2, lot C2 : bon d'achat utilisé au paiement (docs/store-credit.md)
+-- ============================================================================================
+ALTER TABLE orderTable
+    ADD COLUMN storeCreditAmount DECIMAL(19, 2) NULL; -- part du total payée par bon d'achat (null = 0)
+
+ALTER TABLE invoiceTable
+    ADD COLUMN paidByStoreCredit DECIMAL(19, 2) NULL; -- part payée par bon d'achat, imprimée sur la facture

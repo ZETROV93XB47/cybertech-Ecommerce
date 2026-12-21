@@ -44,10 +44,11 @@ import java.time.LocalDateTime;
         uniqueConstraints = @UniqueConstraint(name = "uk_store_credit_return_request", columnNames = "returnRequestId"),
         indexes = {
                 @Index(name = "idx_store_credit_user_occurred", columnList = "userId, occurredAt"),
-                @Index(name = "idx_store_credit_lot_expiry", columnList = "type, remainingAmount, expiresAt")
+                @Index(name = "idx_store_credit_lot_expiry", columnList = "type, remainingAmount, expiresAt"),
+                @Index(name = "idx_store_credit_order", columnList = "orderId")
         })
-@ToString(callSuper = true, exclude = {"user", "returnRequest"})
-@EqualsAndHashCode(callSuper = true, exclude = {"user", "returnRequest"})
+@ToString(callSuper = true, exclude = {"user", "returnRequest", "order"})
+@EqualsAndHashCode(callSuper = true, exclude = {"user", "returnRequest", "order"})
 public class StoreCreditTransactionEntity extends BaseEntity<Long> {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -59,13 +60,13 @@ public class StoreCreditTransactionEntity extends BaseEntity<Long> {
     @Column(name = "type", nullable = false, length = 20)
     private StoreCreditTransactionType type;
 
-    /** Signed, VAT included: positive for CREDIT, negative for EXPIRE. */
+    /** Signed, VAT included: positive for CREDIT / RESTORE, negative for EXPIRE / USE. */
     @Column(name = "amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
     /** CREDIT lots only: amount of this lot not yet spent or expired. Null on other types. */
     @Column(name = "remainingAmount", precision = 19, scale = 2)
-    private BigDecimal remainingAmount; 
+    private BigDecimal remainingAmount;
 
     /** CREDIT lots only: when the unspent amount of this lot expires. */
     @Column(name = "expiresAt")
@@ -80,7 +81,13 @@ public class StoreCreditTransactionEntity extends BaseEntity<Long> {
     @JoinColumn(name = "returnRequestId", foreignKey = @ForeignKey(name = "fk_store_credit_return_request"))
     private ReturnRequestEntity returnRequest;
 
-    /** EXPIRE: the lot that expired. */
+    /** USE / RESTORE: the order the credit was spent on; stays in the history (null) if the order is deleted. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    @JoinColumn(name = "orderId", foreignKey = @ForeignKey(name = "fk_store_credit_order"))
+    private OrderEntity order;
+
+    /** EXPIRE / USE / RESTORE: the CREDIT lot the amount came from or went back to. */
     @Column(name = "lotId")
     private Long lotId;
 

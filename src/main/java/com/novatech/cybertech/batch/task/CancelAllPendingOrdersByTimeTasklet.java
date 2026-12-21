@@ -7,6 +7,7 @@ import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.batch.core.ExitStatus;
@@ -41,6 +42,7 @@ public class CancelAllPendingOrdersByTimeTasklet extends BaseTasklet {
     private final OrderRepository orderRepository;
     private final StockService stockService;
     private final LoyaltyService loyaltyService;
+    private final StoreCreditService storeCreditService;
 
 
     @Override
@@ -75,6 +77,8 @@ public class CancelAllPendingOrdersByTimeTasklet extends BaseTasklet {
             orderRepository.saveAll(successfullyCancelled);
             // A canceled order gives back the points its reward cost (no-op for the others).
             successfullyCancelled.forEach(loyaltyService::restoreRedeemedPoints);
+            // Same for the store credit spent on them.
+            successfullyCancelled.forEach(storeCreditService::restoreAllForOrder);
 
             // Filtering (rather than letting a null userEntity throw mid-stream) matters here:
             // groupingBy runs AFTER saveAll(successfullyCancelled) above, outside any per-order

@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.core;
 
+import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.events.PaymentFailedEvent;
 import com.novatech.cybertech.events.PaymentRefundedEvent;
 import com.novatech.cybertech.events.PaymentSucceededEvent;
@@ -38,4 +39,12 @@ public interface OrderPaymentConfirmationTransactionalDelegate {
     void handlePaymentFailedWithinTransaction(PaymentFailedEvent event);
 
     void handleRefundWithinTransaction(PaymentRefundedEvent event);
+
+    /**
+     * The transition to PAID of {@link #handlePaymentSuccessWithinTransaction}, for an order that
+     * needs no card payment (paid in full by store credit), inside the caller's transaction
+     * ({@code MANDATORY}): PAID, {@code paidAt}, stock committed, "payment confirmed" notification
+     * and purchase signals after commit.
+     */
+    void markPaidWithinTransaction(OrderEntity order);
 }

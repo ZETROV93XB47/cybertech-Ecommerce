@@ -3,7 +3,9 @@ package com.novatech.cybertech.repositories;
 import com.novatech.cybertech.entities.StoreCreditTransactionEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -35,6 +37,37 @@ public interface StoreCreditTransactionRepository extends JpaRepository<StoreCre
             ORDER  BY t.expiresAt, t.id
             """)
     List<StoreCreditTransactionEntity> findLiveLots(@Param("keycloakId") String keycloakId, @Param("now") LocalDateTime now);
+
+    /**
+     * {@link #findLiveLots} with a row lock held until the transaction ends: two spends of the same
+     * customer (or a spend and the expiry job) cannot take the same euros twice.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT t
+            FROM   StoreCreditTransactionEntity t
+            WHERE  t.user.keycloakId = :keycloakId
+            AND    t.type = com.novatech.cybertech.entities.enums.StoreCreditTransactionType.CREDIT
+            AND    t.remainingAmount > 0
+            AND    t.expiresAt > :now
+            ORDER  BY t.expiresAt, t.id
+            """)
+    List<StoreCreditTransactionEntity> lockLiveLots(@Param("keycloakId") String keycloakId, @Param("now") LocalDateTime now);
+
+    /** A lot, locked until the transaction ends (restore, expiry). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM StoreCreditTransactionEntity t WHERE t.id = :id")
+    Optional<StoreCreditTransactionEntity> lockById(@Param("id") Long id);
+
+    /** USE and RESTORE movements of an order. */
+    @Query("""
+            SELECT t
+            FROM   StoreCreditTransactionEntity t
+            WHERE  t.order.id = :orderId
+            AND    t.type IN (com.novatech.cybertech.entities.enums.StoreCreditTransactionType.USE,
+                              com.novatech.cybertech.entities.enums.StoreCreditTransactionType.RESTORE)
+            """)
+    List<StoreCreditTransactionEntity> findOrderMovements(@Param("orderId") Long orderId);
 
     Page<StoreCreditTransactionEntity> findByUser_KeycloakId(String keycloakId, Pageable pageable);
 

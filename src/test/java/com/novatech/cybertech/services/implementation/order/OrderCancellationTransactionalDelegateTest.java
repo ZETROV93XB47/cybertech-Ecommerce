@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
@@ -75,6 +76,9 @@ class OrderCancellationTransactionalDelegateTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    @Mock
+    private StoreCreditService storeCreditService;
+
     @InjectMocks OrderCancellationTransactionalDelegateImp delegate;
 
     Jwt jwt;
@@ -132,6 +136,25 @@ class OrderCancellationTransactionalDelegateTest {
         verify(paymentService, times(1)).refund(eq(order), eq(PaymentType.VISA),
                 eq(successPayment.getAmount()), eq(successPayment.getIdempotencyKey()));
         verify(paymentService, times(1)).refund(any(), any(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("order paid by store credit only: CANCELED, nothing sent to Stripe, the store credit given back at once")
+    void storeCreditOnly_restoredWithoutRefund() {
+        final OrderEntity order = OrderEntityBuilder.aValidOrderBuilder()
+                .userEntity(UserEntityBuilder.aValidUserBuilder().keycloakId(keycloakId).build())
+                .status(OrderStatus.PAID)
+                .storeCreditAmount(new BigDecimal("100.00"))
+                .paymentAttempts(new ArrayList<>())
+                .build();
+        when(orderRepository.findByUuid(order.getUuid())).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        delegate.cancelWithinTransaction(order.getUuid(), jwt);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
+        verify(storeCreditService).restoreAllForOrder(order);
+        verify(paymentService, never()).refund(any(), any(), any(), anyString());
     }
 
     @Test

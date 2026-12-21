@@ -1,5 +1,7 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.services.core.VatRateService;
@@ -114,6 +116,12 @@ class OrderQuoteTest {
     @Mock
     private VatRateService vatRateService;
 
+    @Mock
+    private StoreCreditService storeCreditService;
+
+    @Mock
+    private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -125,10 +133,10 @@ class OrderQuoteTest {
                 new ShippingProviderStrategyFactory(Map.of(
                         ShippingProvider.DHL, new DHLShippingProviderService(),
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
-        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService);
+        creationDelegate = new OrderCreationTransactionalDelegateImp(userRepository, cartRepository, bankCardRepository, orderRepository, stockService, orderValidatorChain, priceService, discountCampaignService, loyaltyService, vatRateService, storeCreditService, paymentConfirmationDelegate);
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, cartRepository, bankCardRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService, vatRateService);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, creationDelegate, loyaltyService, vatRateService, storeCreditService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);
@@ -182,6 +190,43 @@ class OrderQuoteTest {
         verifyNoInteractions(orderRepository, stockService, paymentService, eventPublisher, cartService);
 
         assertThat(quote.getTotalAmount()).isEqualByComparingTo(placedTotal(BLACK_FRIDAY, ShippingType.EXPRESS));
+    }
+
+    @Test
+    @DisplayName("store credit: applied up to the total, the VAT unchanged (a means of payment); amountToPay is the card part")
+    void storeCredit_appliedUpToTheTotal() {
+        cartWith("100.00", 2);
+        blackFriday("150.00");
+        when(storeCreditService.availableBalance(KEYCLOAK_ID)).thenReturn(new BigDecimal("50.00"));
+        final OrderQuoteRequestDto request = quoteRequest(BLACK_FRIDAY, ShippingType.EXPRESS);
+        request.setUseStoreCredit(true);
+
+        final OrderQuoteResponseDto partial = service.quote(request, jwt);
+
+        assertThat(partial.getTotalAmount()).isEqualByComparingTo("185.00");
+        assertThat(partial.getTotalExclTax().add(partial.getTotalVat())).isEqualByComparingTo("185.00");
+        assertThat(partial.getStoreCreditBalance()).isEqualByComparingTo("50.00");
+        assertThat(partial.getStoreCreditApplied()).isEqualByComparingTo("50.00");
+        assertThat(partial.getAmountToPay()).isEqualByComparingTo("135.00");
+
+        when(storeCreditService.availableBalance(KEYCLOAK_ID)).thenReturn(new BigDecimal("500.00"));
+        final OrderQuoteResponseDto full = service.quote(request, jwt);
+        assertThat(full.getStoreCreditApplied()).isEqualByComparingTo("185.00");
+        assertThat(full.getAmountToPay()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("store credit not asked: balance shown, nothing applied, the card pays the total")
+    void storeCredit_notAsked() {
+        cartWith("100.00", 2);
+        blackFriday("150.00");
+        when(storeCreditService.availableBalance(KEYCLOAK_ID)).thenReturn(new BigDecimal("50.00"));
+
+        final OrderQuoteResponseDto quote = service.quote(quoteRequest(BLACK_FRIDAY, ShippingType.EXPRESS), jwt);
+
+        assertThat(quote.getStoreCreditBalance()).isEqualByComparingTo("50.00");
+        assertThat(quote.getStoreCreditApplied()).isEqualByComparingTo("0");
+        assertThat(quote.getAmountToPay()).isEqualByComparingTo("185.00");
     }
 
     @Test

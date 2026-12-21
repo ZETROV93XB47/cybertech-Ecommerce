@@ -14,6 +14,7 @@ import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -69,6 +70,27 @@ class InvoicePdfRendererImpTest {
 
         assertThat(text).doesNotContain("Remise");
         assertThat(text).contains("Facture établie a posteriori.", "Facture acquittée : payée par carte bancaire.");
+    }
+
+    @Test
+    @DisplayName("paid partly by store credit: full totals, then the store credit part and the card part")
+    void storeCreditPayment() throws IOException {
+        final String text = textOf(renderer.render(InvoiceEntityBuilder.aValidInvoiceBuilder()
+                .paidByStoreCredit(new BigDecimal("500.00")).build()));
+
+        assertThat(text).contains("Total TTC", "1 205,50 €", "Facture acquittée le 15/12/2026.",
+                "Payé par bon d'achat : 500,00 €", "Payé par carte bancaire : 705,50 €");
+        assertThat(text).doesNotContain("payée par carte bancaire le");
+    }
+
+    @Test
+    @DisplayName("paid in full by store credit: no card line")
+    void storeCreditOnly() throws IOException {
+        final String text = textOf(renderer.render(InvoiceEntityBuilder.aValidInvoiceBuilder()
+                .paidByStoreCredit(new BigDecimal("1205.50")).build()));
+
+        assertThat(text).contains("Payé par bon d'achat : 1 205,50 €");
+        assertThat(text).doesNotContain("Payé par carte bancaire", "payée par carte bancaire");
     }
 
     @Test

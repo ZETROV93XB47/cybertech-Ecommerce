@@ -1,5 +1,11 @@
 package com.novatech.cybertech.integration.order;
 
+import java.time.LocalDateTime;
+import org.mockito.ArgumentCaptor;
+import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.entities.enums.StoreCreditTransactionType;
+import com.novatech.cybertech.entities.StoreCreditTransactionEntity;
+import com.novatech.cybertech.repositories.StoreCreditTransactionRepository;
 import com.novatech.cybertech.entities.enums.ShippingType;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.dto.response.order.OrderQuoteResponseDto;
@@ -150,6 +156,9 @@ public class OrderFlowIT {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private StoreCreditTransactionRepository storeCreditTransactionRepository;
 
     @Autowired
     private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
@@ -688,6 +697,106 @@ public class OrderFlowIT {
         // 3) Assert status
         final OrderEntity reloaded = orderRepository.findByUuid(placedOrder.getUuid()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.CANCELED);
+    }
+
+    // Store credit (VAT 2/2, lot C2): spent at placement, the card pays the rest, given back on cancel.
+    @Test
+    void storeCreditPaysPartOfTheOrderAndComesBackOnCancel() throws Exception {
+        seedStoreCredit("50.00");
+        addItemToCart(productUuid, 1);
+
+        final OrderQuoteResponseDto quote = objectMapper.readValue(mockMvc.perform(post("/api/v1/services/management/order/quote")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shippingType\":\"STANDARD\",\"shippingProvider\":\"DHL\",\"useStoreCredit\":true}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray(), OrderQuoteResponseDto.class);
+        assertThat(quote.getStoreCreditBalance()).isEqualByComparingTo("50.00");
+        assertThat(quote.getStoreCreditApplied()).isEqualByComparingTo("50.00");
+        final BigDecimal cardPart = quote.getTotalAmount().subtract(new BigDecimal("50.00"));
+        assertThat(quote.getAmountToPay()).isEqualByComparingTo(cardPart);
+
+        final OrderResponseDto placed = placeWithStoreCredit();
+        assertThat(placed.getTotalAmount()).isEqualByComparingTo(quote.getTotalAmount());
+        assertThat(placed.getStoreCreditAmount()).isEqualByComparingTo("50.00");
+        assertThat(placed.getCardAmount()).isEqualByComparingTo(cardPart);
+        final ArgumentCaptor<Money> charged = ArgumentCaptor.forClass(Money.class);
+        Mockito.verify(stripePaymentProcessor).processPayment(any(UUID.class), charged.capture(), anyString(), anyString());
+        assertThat(charged.getValue().getAmount()).isEqualByComparingTo(cardPart);
+        // The VAT is the full order's: a means of payment, not a discount.
+        assertThat(placed.getTotalExclTax().add(placed.getTotalVat())).isEqualByComparingTo(quote.getTotalAmount());
+        assertThat(storeCreditBalance()).isEqualByComparingTo("0");
+
+        cancel(placed.getUuid());
+
+        assertThat(orderRepository.findByUuid(placed.getUuid()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELED);
+        assertThat(storeCreditBalance()).isEqualByComparingTo("50.00");
+        mockMvc.perform(get("/api/v1/services/store-credit/me/history").with(jwtUser(keycloakId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].type").value(org.hamcrest.Matchers.containsInAnyOrder("CREDIT", "USE", "RESTORE")))
+                .andExpect(jsonPath("$.content[?(@.type == 'USE')].orderUuid").value(placed.getUuid().toString()));
+    }
+
+    // Store credit covering the whole total: PAID at once, no PaymentIntent; the cancel gives it all back.
+    @Test
+    void storeCreditCoveringTheTotalPaysWithoutStripe() throws Exception {
+        seedStoreCredit("1000.00");
+        addItemToCart(productUuid, 1);
+
+        final OrderResponseDto placed = placeWithStoreCredit();
+
+        assertThat(placed.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(placed.getStoreCreditAmount()).isEqualByComparingTo(placed.getTotalAmount());
+        assertThat(placed.getCardAmount()).isEqualByComparingTo("0");
+        Mockito.verify(stripePaymentProcessor, Mockito.never()).processPayment(any(UUID.class), any(), anyString(), anyString());
+        final OrderEntity paid = orderRepository.findByUuid(placed.getUuid()).orElseThrow();
+        assertThat(paid.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(paid.getPaidAt()).isNotNull();
+        assertThat(productRepository.findByUuid(productUuid).orElseThrow().getStock()).isEqualTo(9);
+        assertThat(storeCreditBalance()).isEqualByComparingTo(new BigDecimal("1000.00").subtract(placed.getTotalAmount()));
+
+        cancel(placed.getUuid());
+
+        assertThat(storeCreditBalance()).isEqualByComparingTo("1000.00");
+        Mockito.verify(stripePaymentProcessor, Mockito.never()).refund(any(UUID.class), any(), anyString(), anyString());
+        assertThat(productRepository.findByUuid(productUuid).orElseThrow().getStock()).isEqualTo(10);
+    }
+
+    private void seedStoreCredit(final String amount) {
+        final UserEntity user = userRepository.findByKeycloakId(keycloakId).orElseThrow();
+        storeCreditTransactionRepository.save(StoreCreditTransactionEntity.builder()
+                .user(user)
+                .type(StoreCreditTransactionType.CREDIT)
+                .amount(new BigDecimal(amount))
+                .remainingAmount(new BigDecimal(amount))
+                .expiresAt(LocalDateTime.now().plusMonths(12))
+                .occurredAt(LocalDateTime.now())
+                .build());
+    }
+
+    private OrderResponseDto placeWithStoreCredit() throws Exception {
+        final MvcResult result = mockMvc.perform(post("/api/v1/services/management/order/place")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(OrderDtoFixtures.aValidPlaceOrderRequestBuilder().useStoreCredit(true).build())))
+                .andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        return objectMapper.readValue(result.getResponse().getContentAsByteArray(), OrderResponseDto.class);
+    }
+
+    private void cancel(final UUID orderUuid) throws Exception {
+        final OrderCancellationRequestDto cancelBody = new OrderCancellationRequestDto();
+        cancelBody.setOrderUuid(orderUuid);
+        mockMvc.perform(post("/api/v1/services/management/order/cancel")
+                        .with(jwtUser(keycloakId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(cancelBody)))
+                .andExpect(status().isOk());
+    }
+
+    private BigDecimal storeCreditBalance() throws Exception {
+        final MvcResult result = mockMvc.perform(get("/api/v1/services/store-credit/me").with(jwtUser(keycloakId)))
+                .andExpect(status().isOk()).andReturn();
+        return new BigDecimal(objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("balance").asString());
     }
 
     // 8) Insufficient stock at cart time → 409 NOT_ENOUGH_STOCK, the line and its availability in details.

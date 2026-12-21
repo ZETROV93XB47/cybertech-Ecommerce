@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation.order;
 
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.LoyaltyReward;
 import com.novatech.cybertech.dto.response.order.PriceCalculationResultDto;
 import com.novatech.cybertech.exceptions.LoyaltyRewardMinimumNotReachedException;
@@ -132,6 +133,9 @@ class OrderUpdateKeepsDiscountTest {
     @Mock
     private VatRateService vatRateService;
 
+    @Mock
+    private StoreCreditService storeCreditService;
+
     @BeforeEach
     void setUp() {
         final OrderPriceCalculationServiceImp priceService = new OrderPriceCalculationServiceImp(
@@ -145,7 +149,7 @@ class OrderUpdateKeepsDiscountTest {
                         ShippingProvider.FEDEX, new FedexShippingProviderService())));
         service = new OrderManagementServiceImp(Mappers.getMapper(OrderMapper.class), cartService, stockService, paymentService,
                 userRepository, cartRepository, bankCardRepository, orderRepository, productRepository, orderValidatorChain, eventPublisher, idempotencyKeyService,
-                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService, vatRateService);
+                priceService, discountCampaignService, orderCancellationTransactionalDelegate, orderCreationTransactionalDelegate, loyaltyService, vatRateService, storeCreditService);
 
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(KEYCLOAK_ID);

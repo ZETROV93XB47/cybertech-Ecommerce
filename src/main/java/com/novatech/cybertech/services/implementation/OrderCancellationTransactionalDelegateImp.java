@@ -14,6 +14,7 @@ import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.services.core.OrderCancellationTransactionalDelegate;
 import com.novatech.cybertech.services.core.PaymentService;
 import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ public class OrderCancellationTransactionalDelegateImp implements OrderCancellat
     private final PaymentService paymentService;
     private final StockService stockService;
     private final LoyaltyService loyaltyService;
+    private final StoreCreditService storeCreditService;
 
     @Override
     @Transactional
@@ -125,6 +127,8 @@ public class OrderCancellationTransactionalDelegateImp implements OrderCancellat
         // rollback just restored to ACTIVE/COMMITTED.
         final OrderEntity saved = orderRepository.save(orderEntity);
         loyaltyService.restoreRedeemedPoints(saved);
+        // The store credit part goes back to the balance at once (the card part waits for Stripe).
+        storeCreditService.restoreAllForOrder(saved);
 
         // Release any reserved stock for the cancelled order — mirrors deleteByUUID(). Handles
         // both an ACTIVE reservation (never committed) and a COMMITTED one (order already PAID):

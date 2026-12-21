@@ -101,6 +101,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
     private final OrderCreationTransactionalDelegate orderCreationTransactionalDelegate;
     private final LoyaltyService loyaltyService;
     private final VatRateService vatRateService;
+    private final StoreCreditService storeCreditService;
 
 
     @Transactional(readOnly = true)
@@ -245,6 +246,7 @@ public class OrderManagementServiceImp implements OrderManagementService {
         // reservation the rollback just restored to ACTIVE/COMMITTED.
         // Reward points back and loyalty movements unlinked first: they reference the order row.
         loyaltyService.releaseOrder(orderEntity);
+        storeCreditService.restoreAllForOrder(orderEntity);
         orderRepository.deleteByUuid(uuid);
         stockService.releaseStock(uuid);
     }
@@ -362,8 +364,10 @@ public class OrderManagementServiceImp implements OrderManagementService {
         }
         final Money total = priceResult.asFinalMoney();
 
-        // Calcul du montant déjà payé (Paiements - Remboursements)
-        final BigDecimal paidAmount = OrderPaymentUtils.netPaidAmount(order);
+        // Calcul du montant déjà payé (Paiements - Remboursements), store credit included: the
+        // complement of a raised order is charged on the card, a reduction is refunded on the card
+        // first and the rest given back to the store credit (see Cas 2 below).
+        final BigDecimal paidAmount = OrderPaymentUtils.netPaidIncludingStoreCredit(order);
 
         BigDecimal difference = total.getAmount().subtract(paidAmount);
         log.info("Update Order: New Total: {} (subtotal {} - discount {} [{}] + shipping {}), Paid: {}, Difference: {}", total.getAmount(),
@@ -414,12 +418,30 @@ public class OrderManagementServiceImp implements OrderManagementService {
         updatePaymentContext.add(LocalDateTime.now().toString());
         final String updateIdempotencyKey = idempotencyKeyService.generateKey(order.getUuid().toString(), updatePaymentContext);
 
+        // Cas 2 with no card part to refund (order paid by store credit beyond the new total):
+        // the store credit takes it all back, and the order is then settled like Cas 3.
+        if (difference.signum() < 0) {
+            final BigDecimal cardRefund = difference.abs().min(OrderPaymentUtils.netPaidAmount(order).max(BigDecimal.ZERO));
+            final BigDecimal creditBack = difference.abs().subtract(cardRefund);
+            if (creditBack.signum() > 0) {
+                storeCreditService.restoreForOrder(order, creditBack);
+                log.info("Update order {}: {} given back to the store credit, {} refunded on the card", order.getUuid(), creditBack, cardRefund);
+            }
+            difference = cardRefund.negate();
+        }
+
         if (difference.compareTo(BigDecimal.ZERO) == 0) {
             // Cas 3 : Pas de différence de prix
             // On valide juste le stock et on s'assure que le statut est PAID
             if (paidAmount.compareTo(BigDecimal.ZERO) == 0) {
                 throw new OrderNotFundedException(
                         "Cannot mark order " + order.getUuid() + " as PAID without any prior successful payment");
+            }
+            // Now reachable while a card payment is in flight (the store credit makes paidAmount > 0):
+            // marking PAID here would make its webhook be ignored, the card charged for nothing.
+            if (OrderPaymentUtils.latestPaymentAttempt(order).filter(p -> p.getStatus() == PaymentAttemptStatus.PROCESSING).isPresent()) {
+                throw new PaymentAlreadyCompletedForThisOrderException(
+                        "A card payment is still in flight for order " + order.getUuid() + ", retry once it is settled");
             }
             stockService.commitStock(order.getUuid());
             if (order.getStatus() != OrderStatus.PAID) {
@@ -549,10 +571,11 @@ public class OrderManagementServiceImp implements OrderManagementService {
         final int retryAttemptNumber = order.getPaymentAttempts().size() + 1;
         final String retryTimestamp = LocalDateTime.now().toString();
         final String idempotencyKey = idempotencyKeyService.generateKey(order.getUuid().toString(), List.of(RETRY_PAYMENT_ACTION, String.valueOf(retryAttemptNumber), retryTimestamp));
+        // Only the card part: the store credit applied at placement stays spent on the order.
         final PaymentEntity attempt = paymentService.processPayment(
                 order,
                 paymentType,
-                order.getTotalAmount(),
+                new Money(OrderPaymentUtils.cardAmountDue(order), order.getTotalAmount().getCurrencyCode()),
                 idempotencyKey
         );
 
@@ -597,7 +620,14 @@ public class OrderManagementServiceImp implements OrderManagementService {
                 price.getBaseAmount(), price.getDiscountAmount(), price.getDiscountKey(), discountApplied, price.getShippingCost(),
                 price.getFinalAmount(), req.getShippingProvider(), req.getShippingType());
 
+        // A means of payment, not a discount: the total and the VAT stay as priced above.
+        final BigDecimal storeCreditBalance = storeCreditService.availableBalance(keycloakId);
+        final BigDecimal storeCreditApplied = req.isUseStoreCredit() ? storeCreditBalance.min(price.getFinalAmount()) : BigDecimal.ZERO;
+
         return OrderQuoteResponseDto.builder()
+                .storeCreditBalance(storeCreditBalance)
+                .storeCreditApplied(storeCreditApplied)
+                .amountToPay(price.getFinalAmount().subtract(storeCreditApplied))
                 .subtotalAmount(price.getBaseAmount())
                 .discountKey(price.getDiscountKey())
                 .discountCalculationType(terms.calculationType())
@@ -653,6 +683,15 @@ public class OrderManagementServiceImp implements OrderManagementService {
         final Money totalMoney = savedOrder.getTotalAmount();
         final BigDecimal totalAmount = totalMoney.getAmount();
 
+        // Paid in full by store credit: the delegate already moved it to PAID, no card payment.
+        if (savedOrder.getStatus() == OrderStatus.PAID) {
+            log.info("Order {}: paid in full by store credit ({} {}), no card payment", orderUuid, totalAmount, totalMoney.getCurrencyCode());
+            sendOrderCreationEvent(savedOrder, user, totalAmount, PaymentAttemptStatus.SUCCESS);
+            return orderMapper.mapFromEntityToResponseDto(savedOrder);
+        }
+        // The card pays what the store credit did not cover.
+        final Money cardMoney = new Money(OrderPaymentUtils.cardAmountDue(savedOrder), totalMoney.getCurrencyCode());
+
         // Idempotency key derived from the persisted order's own items — quantities are part of
         // the context so two orders for the same products in different quantities never collide.
         final List<String> productUuidsWithQuantities = savedOrder.getOrderItemEntities().stream()
@@ -665,12 +704,13 @@ public class OrderManagementServiceImp implements OrderManagementService {
             final PaymentEntity attempt = paymentService.processPayment(
                     savedOrder,
                     req.getPaymentType(),
-                    totalMoney,
+                    cardMoney,
                     idempotencyKey
             );
 
             resultingStatus = attempt.getStatus();
-            log.info("Order {}: payment attempt {} -> {} ({} {})", orderUuid, attempt.getUuid(), resultingStatus, totalAmount, req.getPaymentType());
+            log.info("Order {}: payment attempt {} -> {} ({} {}, store credit {})", orderUuid, attempt.getUuid(), resultingStatus,
+                    cardMoney.getAmount(), req.getPaymentType(), OrderPaymentUtils.storeCreditOf(savedOrder));
 
             if (resultingStatus == PaymentAttemptStatus.FAILED) {
                 log.warn("Payment FAILED for order {} — releasing stock reservation.", orderUuid);

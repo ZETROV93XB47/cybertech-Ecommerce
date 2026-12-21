@@ -119,4 +119,20 @@ class OrderPaymentUtilsTest {
         event.getData().setPaymentIntentPayload(null);
         assertThat(OrderPaymentUtils.extractPaymentIntentId(event)).isNull();
     }
+
+    @Test
+    @DisplayName("store credit: card amount due = total - credit; net paid includes the credit")
+    void storeCreditAmounts() {
+        final OrderEntity order = OrderEntity.builder()
+                .totalAmount(new Money(new BigDecimal("100.00"),
+                        CurrencyCode.EUR))
+                .paymentAttempts(new ArrayList<>())
+                .build();
+        assertThat(OrderPaymentUtils.storeCreditOf(order)).isEqualByComparingTo("0");
+        assertThat(OrderPaymentUtils.cardAmountDue(order)).isEqualByComparingTo("100.00");
+
+        order.setStoreCreditAmount(new BigDecimal("30.00"));
+        assertThat(OrderPaymentUtils.cardAmountDue(order)).isEqualByComparingTo("70.00");
+        assertThat(OrderPaymentUtils.netPaidIncludingStoreCredit(order)).isEqualByComparingTo("30.00");
+    }
 }

@@ -105,6 +105,12 @@ public final class InvoiceSnapshotUtils {
         return Optional.ofNullable(order.getDiscountAmount()).orElse(BigDecimal.ZERO);
     }
 
+    /** Store credit the order was paid with, null without (nothing printed). */
+    public static BigDecimal paidByStoreCreditOf(final OrderEntity order) {
+        final BigDecimal credit = OrderPaymentUtils.storeCreditOf(order);
+        return credit.signum() > 0 ? credit : null;
+    }
+
     /**
      * The order's frozen VAT per rate; recomputed from its lines only for an order placed before
      * VAT existed and never backfilled.

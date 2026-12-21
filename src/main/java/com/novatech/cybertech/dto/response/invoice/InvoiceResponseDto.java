@@ -29,6 +29,8 @@ public class InvoiceResponseDto {
     @Schema(example = "EUR")
     private String currency;
     private List<VatBreakdownDto> vatBreakdown;
+    @Schema(description = "Part of totalInclTax paid with store credit; null without", example = "500.00", nullable = true)
+    private BigDecimal paidByStoreCredit;
     @Schema(description = "false while the PDF is being rendered: GET /invoices/{uuid}/pdf answers 409 INVOICE_PDF_NOT_READY")
     private boolean pdfAvailable;
 }

@@ -16,6 +16,7 @@ import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactionalDelegate;
 import com.novatech.cybertech.services.core.ReturnRefundTransactionalDelegate;
 import com.novatech.cybertech.services.core.StockService;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.novatech.cybertech.utils.RecommendationSignalUtils;
 import com.novatech.cybertech.utils.UserContactUtils;
@@ -88,6 +89,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
     private final ApplicationEventPublisher eventPublisher;
     private final LoyaltyService loyaltyService;
     private final ReturnRefundTransactionalDelegate returnRefundDelegate;
+    private final StoreCreditService storeCreditService;
 
     /**
      * Commits the reserved stock and marks the order as {@link OrderStatus#PAID} on a successful
@@ -110,7 +112,16 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
                     order.getUuid(), order.getStatus());
             return;
         }
+        markPaid(order);
+    }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markPaidWithinTransaction(final OrderEntity order) {
+        markPaid(order);
+    }
+
+    private void markPaid(final OrderEntity order) {
         order.setStatus(OrderStatus.PAID);
         // Opens the modification window: ShipAllPaidOrdersTasklet ships it once the grace period is over.
         order.setPaidAt(LocalDateTime.now());
@@ -213,7 +224,9 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
         // refund (e.g. the customer dropped one item from an already-paid order) does not get
         // treated as a full refund: releasing stock still reserved for the kept items or flipping
         // the order to the terminal REFUNDED status would be wrong.
-        final BigDecimal netPaid = OrderPaymentUtils.netPaidAmount(order);
+        // Store credit counts: an order reduced until its card part is refunded in full is still
+        // paid by its store credit, not REFUNDED.
+        final BigDecimal netPaid = OrderPaymentUtils.netPaidIncludingStoreCredit(order);
 
         if (netPaid.compareTo(BigDecimal.ZERO) > 0) {
             log.info("Order {} received a partial refund; {} still paid/kept — leaving status at {} and stock untouched.",
@@ -224,6 +237,7 @@ public class OrderPaymentConfirmationTransactionalDelegateImp implements OrderPa
         order.setStatus(OrderStatus.REFUNDED);
         orderRepository.save(order);
         loyaltyService.restoreRedeemedPoints(order);
+        storeCreditService.restoreAllForOrder(order);
 
         // Stock/Redis-touching call LAST — see the interface javadoc for why.
         stockService.releaseStock(order.getUuid());

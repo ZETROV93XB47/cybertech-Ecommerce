@@ -1,5 +1,7 @@
 package com.novatech.cybertech.services.implementation;
 
+import org.junit.jupiter.api.DisplayName;
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.services.core.ReturnRefundTransactionalDelegate;
 import com.novatech.cybertech.dto.request.stripe.StripeWebhookEventDto;
@@ -78,6 +80,9 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
     private LoyaltyService loyaltyService;
     @Mock
     private ReturnRefundTransactionalDelegate returnRefundDelegate;
+
+    @Mock
+    private StoreCreditService storeCreditService;
 
     @InjectMocks
     private OrderPaymentConfirmationTransactionalDelegateImp delegate;
@@ -292,6 +297,57 @@ class OrderPaymentConfirmationTransactionalDelegateImpTest {
         assertThat(cap.getValue().getStatus()).isEqualTo(OrderStatus.REFUNDED);
         // A fully refunded order gives back the points its loyalty reward cost.
         verify(loyaltyService).restoreRedeemedPoints(cap.getValue());
+    }
+
+    @Test
+    @DisplayName("card part refunded in full but the store credit still pays the order: not REFUNDED, stock kept")
+    void handleRefund_storeCreditStillHeld_notRefunded() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.PAID);
+        order.setStoreCreditAmount(new BigDecimal("20.00"));
+        order.setPaymentAttempts(List.of(
+                successfulAttempt(TransactionType.PAYMENT, new BigDecimal("30.00")),
+                successfulAttempt(TransactionType.REFUND, new BigDecimal("30.00"))
+        ));
+        when(orderRepository.findByUuid(uuid)).thenReturn(Optional.of(order));
+
+        delegate.handleRefundWithinTransaction(new PaymentRefundedEvent(eventForOrder(uuid)));
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(stockService, never()).releaseStock(any());
+        verifyNoInteractions(storeCreditService);
+    }
+
+    @Test
+    @DisplayName("full refund: the store credit the order still holds goes back too")
+    void handleRefund_full_restoresStoreCredit() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.CANCELED);
+        order.setPaymentAttempts(List.of(
+                successfulAttempt(TransactionType.PAYMENT, new BigDecimal("100.00")),
+                successfulAttempt(TransactionType.REFUND, new BigDecimal("100.00"))
+        ));
+        when(orderRepository.findByUuid(uuid)).thenReturn(Optional.of(order));
+
+        delegate.handleRefundWithinTransaction(new PaymentRefundedEvent(eventForOrder(uuid)));
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.REFUNDED);
+        verify(storeCreditService).restoreAllForOrder(order);
+    }
+
+    @Test
+    @DisplayName("markPaidWithinTransaction (paid by store credit): PAID, paidAt, stock committed, payment-confirmed event")
+    void markPaid_storeCredit() {
+        final UUID uuid = UUID.randomUUID();
+        final OrderEntity order = orderWithStatus(uuid, OrderStatus.AWAITING_PAYMENT);
+        order.setUserEntity(com.novatech.cybertech.fixtures.builders.UserEntityBuilder.aValidUser());
+
+        delegate.markPaidWithinTransaction(order);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(order.getPaidAt()).isNotNull();
+        verify(stockService).commitStock(uuid);
+        verify(eventPublisher).publishEvent(any(com.novatech.cybertech.events.OrderPaymentConfirmedEvent.class));
     }
 
     @Test

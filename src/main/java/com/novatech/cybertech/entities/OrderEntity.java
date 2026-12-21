@@ -188,6 +188,14 @@ public class OrderEntity extends BaseEntity<Long> {
     private Integer loyaltyPointsSpent;
 
     /**
+     * Part of {@link #totalAmount} paid with store credit (VAT included), net of what was given
+     * back; null or 0 without. A means of payment, not a discount: the VAT base is unchanged and
+     * the card is charged the rest ({@code OrderPaymentUtils#cardAmountDue}).
+     */
+    @Column(name = "storeCreditAmount", precision = 19, scale = 2)
+    private BigDecimal storeCreditAmount;
+
+    /**
      * Indicative delivery dates (both inclusive) for {@link #shippingProvider} / {@link #shippingType},
      * set when the order is placed or modified from its {@link #orderDate}. Null on orders placed
      * before the estimate existed.

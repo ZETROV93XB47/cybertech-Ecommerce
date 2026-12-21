@@ -19,7 +19,9 @@ Hors périmètre : bon d'achat au retour (lot C), PDF joint aux e-mails (évolut
   recalculé : vendeur (`cybertech.invoice.seller.*`, fictif), acheteur (nom du compte + adresse de
   livraison), lignes (désignation = `orderItemTable.productName` figé à la commande, quantité,
   PU HT/TTC, taux, totaux), livraison en ligne à part au taux principal, remise (libellé + montant
-  TTC), TVA par taux (`orderTable.vatBreakdown`), totaux, date de paiement. Une commande antérieure
+  TTC), TVA par taux (`orderTable.vatBreakdown`), totaux, date de paiement, part payée par bon
+  d'achat (`paidByStoreCredit`, lot C2 : la TVA reste celle du total, la facture imprime « Payé par
+  bon d'achat : x € » puis la part carte). Une commande antérieure
   à la TVA sans `vatBreakdown` voit sa ventilation recalculée depuis ses lignes à l'émission.
 - **Lien commande → facture dénormalisé** : `orderTable.invoiceUuid` / `invoiceNumber`, exposés dans
   `OrderResponseDto` (pas de `@OneToOne` inverse).

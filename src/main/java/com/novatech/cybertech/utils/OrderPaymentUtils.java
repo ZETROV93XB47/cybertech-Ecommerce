@@ -58,6 +58,24 @@ public final class OrderPaymentUtils {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    /** Store credit applied to {@code order} (net of what was given back), 0 without. */
+    public static BigDecimal storeCreditOf(final OrderEntity order) {
+        return order.getStoreCreditAmount() == null ? BigDecimal.ZERO : order.getStoreCreditAmount();
+    }
+
+    /** What the card must pay for {@code order}: its total minus the store credit applied. */
+    public static BigDecimal cardAmountDue(final OrderEntity order) {
+        return order.getTotalAmount().getAmount().subtract(storeCreditOf(order));
+    }
+
+    /**
+     * Everything still paid on {@code order}: card ({@link #netPaidAmount}) plus store credit. A
+     * reduced order whose card part was refunded in full is still paid by its store credit.
+     */
+    public static BigDecimal netPaidIncludingStoreCredit(final OrderEntity order) {
+        return netPaidAmount(order).add(storeCreditOf(order));
+    }
+
     /** Sum of effective refunds on {@code order}. */
     public static BigDecimal refundedAmount(final OrderEntity order) {
         return attemptsOf(order).stream()

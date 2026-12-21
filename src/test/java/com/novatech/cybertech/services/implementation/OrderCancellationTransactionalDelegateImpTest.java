@@ -1,5 +1,6 @@
 package com.novatech.cybertech.services.implementation;
 
+import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.services.core.LoyaltyService;
 import com.novatech.cybertech.dto.response.order.OrderResponseDto;
 import com.novatech.cybertech.entities.OrderEntity;
@@ -80,9 +81,12 @@ class OrderCancellationTransactionalDelegateImpTest {
     @Mock
     private LoyaltyService loyaltyService;
 
+    @Mock
+    private StoreCreditService storeCreditService;
+
     @BeforeEach
     void setUp() {
-        delegate = new OrderCancellationTransactionalDelegateImp(orderMapper, orderRepository, paymentService, stockService, loyaltyService);
+        delegate = new OrderCancellationTransactionalDelegateImp(orderMapper, orderRepository, paymentService, stockService, loyaltyService, storeCreditService);
         keycloakId = "kc-" + UUID.randomUUID();
         jwt = mock(Jwt.class);
         lenient().when(jwt.getSubject()).thenReturn(keycloakId);

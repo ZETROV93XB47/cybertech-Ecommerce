@@ -62,6 +62,15 @@ class InvoiceSnapshotUtilsTest {
     }
 
     @Test
+    @DisplayName("store credit paid: copied for the invoice; none or 0: null (nothing printed)")
+    void paidByStoreCredit() {
+        assertThat(InvoiceSnapshotUtils.paidByStoreCreditOf(OrderEntity.builder().storeCreditAmount(new BigDecimal("500.00")).build()))
+                .isEqualByComparingTo("500.00");
+        assertThat(InvoiceSnapshotUtils.paidByStoreCreditOf(OrderEntity.builder().storeCreditAmount(BigDecimal.ZERO).build())).isNull();
+        assertThat(InvoiceSnapshotUtils.paidByStoreCreditOf(OrderEntity.builder().build())).isNull();
+    }
+
+    @Test
     @DisplayName("free or unknown shipping: no shipping line")
     void noShippingLine() {
         assertThat(InvoiceSnapshotUtils.linesOf(order(List.of(item("A", "10.00", 1, "20.00")), "0.00"))).hasSize(1);

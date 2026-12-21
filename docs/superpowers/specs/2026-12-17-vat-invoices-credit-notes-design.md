@@ -229,6 +229,12 @@ relecture de cette section avant de commencer.
 > **Avancement (2026-12-17)** : lot C découpé en deux. **C1 fait** (gagner : `refundMethod`, crédit à
 > l'acceptation, retour `REFUNDED` aussitôt, `storeCreditTable`, expiration, `GET /store-credit/me[/history]`,
 > `docs/store-credit.md`). **C2 à faire** : utilisation au devis / à la commande / au paiement.
+>
+> **Avancement (2026-12-22)** : **C2 fait** (`useStoreCredit` au devis et à la commande, lots verrouillés,
+> Stripe débite le reste, bon couvrant tout → `PAID` sans PaymentIntent, bon rendu à l'annulation /
+> annulation automatique / suppression / remboursement total, `updateOrder` : baisse remboursée d'abord
+> sur la carte puis rendue au bon, facture « Payé par bon d'achat »). **C2b à faire** : retour d'une
+> commande payée en partie par bon (partage carte / bon du remboursement).
 
 ## 8. Tests
 

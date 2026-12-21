@@ -2,6 +2,7 @@ package com.novatech.cybertech.services.implementation;
 
 import com.novatech.cybertech.dto.response.storecredit.StoreCreditSummaryResponseDto;
 import com.novatech.cybertech.dto.response.storecredit.StoreCreditTransactionResponseDto;
+import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
 import com.novatech.cybertech.entities.StoreCreditTransactionEntity;
 import com.novatech.cybertech.entities.UserEntity;
@@ -34,6 +35,7 @@ import static java.time.temporal.ChronoUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -166,7 +168,7 @@ class StoreCreditServiceImpTest {
         void expires() {
             final StoreCreditTransactionEntity lot = lot("42.50", now.minusMinutes(1));
             ReflectionTestUtils.setField(lot, "id", 8L);
-            when(repository.findById(8L)).thenReturn(Optional.of(lot));
+            when(repository.lockById(8L)).thenReturn(Optional.of(lot));
 
             assertThat(service.expireLot(8L, now)).isEqualByComparingTo("42.50");
 
@@ -184,14 +186,155 @@ class StoreCreditServiceImpTest {
         @Test
         @DisplayName("not due, already spent or unknown: nothing")
         void notDue() {
-            when(repository.findById(1L)).thenReturn(Optional.of(lot("10.00", now.plusDays(1))));
-            when(repository.findById(2L)).thenReturn(Optional.of(lot("0.00", now.minusDays(1))));
-            when(repository.findById(3L)).thenReturn(Optional.empty());
+            when(repository.lockById(1L)).thenReturn(Optional.of(lot("10.00", now.plusDays(1))));
+            when(repository.lockById(2L)).thenReturn(Optional.of(lot("0.00", now.minusDays(1))));
+            when(repository.lockById(3L)).thenReturn(Optional.empty());
 
             assertThat(service.expireLot(1L, now)).isEqualByComparingTo("0");
             assertThat(service.expireLot(2L, now)).isEqualByComparingTo("0");
             assertThat(service.expireLot(3L, now)).isEqualByComparingTo("0");
             verify(repository, never()).save(any());
         }
+    }
+
+    private static StoreCreditTransactionEntity lot(final long id, final String remaining, final LocalDateTime expiresAt) {
+        final StoreCreditTransactionEntity lot = lot(remaining, expiresAt);
+        ReflectionTestUtils.setField(lot, "id", id);
+        return lot;
+    }
+
+    private static StoreCreditTransactionEntity movement(final StoreCreditTransactionType type, final long lotId, final String amount) {
+        return StoreCreditTransactionEntity.builder().type(type).lotId(lotId).amount(new BigDecimal(amount)).build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<StoreCreditTransactionEntity> movementsSaved() {
+        final ArgumentCaptor<List<StoreCreditTransactionEntity>> saved = ArgumentCaptor.forClass(List.class);
+        verify(repository, times(2)).saveAll(saved.capture());
+        return saved.getAllValues().getLast();
+    }
+
+    @Nested
+    @DisplayName("availableBalance")
+    class Available {
+
+        @Test
+        @DisplayName("sum of the rest of the live lots")
+        void sumsLiveLots() {
+            final LocalDateTime later = LocalDateTime.now().plusDays(30);
+            when(repository.findLiveLots(any(), any())).thenReturn(List.of(lot("10.00", later), lot("32.50", later)));
+
+            assertThat(service.availableBalance(KEYCLOAK_ID)).isEqualByComparingTo("42.50");
+        }
+    }
+
+    @Nested
+    @DisplayName("spendOnOrder")
+    class Spend {
+
+        private final UserEntity user = UserEntityBuilder.aValidUserBuilder().keycloakId(KEYCLOAK_ID).build();
+        private final OrderEntity order = OrderEntity.builder().id(5L).uuid(UUID.randomUUID()).userEntity(user).build();
+        private final LocalDateTime soon = LocalDateTime.now().plusDays(10);
+        private final LocalDateTime later = LocalDateTime.now().plusDays(200);
+
+        @Test
+        @DisplayName("takes the lots expiring first, one USE row per lot, adds the amount to the order")
+        void takesLotsExpiringFirst() {
+            final StoreCreditTransactionEntity first = lot(1L, "30.00", soon);
+            final StoreCreditTransactionEntity second = lot(2L, "100.00", later);
+            when(repository.lockLiveLots(any(), any())).thenReturn(List.of(first, second));
+
+            assertThat(service.spendOnOrder(order, new BigDecimal("50.00"))).isEqualByComparingTo("50.00");
+
+            assertThat(first.getRemainingAmount()).isEqualByComparingTo("0");
+            assertThat(second.getRemainingAmount()).isEqualByComparingTo("80.00");
+            assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("50.00");
+            assertThat(movementsSaved()).extracting(StoreCreditTransactionEntity::getType, StoreCreditTransactionEntity::getLotId,
+                            StoreCreditTransactionEntity::getAmount, StoreCreditTransactionEntity::getOrder)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(StoreCreditTransactionType.USE, 1L, new BigDecimal("-30.00"), order),
+                            org.assertj.core.groups.Tuple.tuple(StoreCreditTransactionType.USE, 2L, new BigDecimal("-20.00"), order));
+        }
+
+        @Test
+        @DisplayName("less credit than the total: everything is taken, the card pays the rest")
+        void lessThanTotal() {
+            when(repository.lockLiveLots(any(), any())).thenReturn(List.of(lot(1L, "30.00", soon)));
+
+            assertThat(service.spendOnOrder(order, new BigDecimal("80.00"))).isEqualByComparingTo("30.00");
+            assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("30.00");
+        }
+
+        @Test
+        @DisplayName("no credit, or nothing to pay: 0, nothing written")
+        void nothing() {
+            when(repository.lockLiveLots(any(), any())).thenReturn(List.of());
+
+            assertThat(service.spendOnOrder(order, new BigDecimal("80.00"))).isEqualByComparingTo("0");
+            assertThat(service.spendOnOrder(order, BigDecimal.ZERO)).isEqualByComparingTo("0");
+            assertThat(order.getStoreCreditAmount()).isNull();
+            verify(repository, never()).saveAll(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("restoreForOrder / restoreAllForOrder")
+    class Restore {
+
+        private final OrderEntity order = OrderEntity.builder().id(5L).uuid(UUID.randomUUID()).storeCreditAmount(new BigDecimal("50.00")).build();
+        private final StoreCreditTransactionEntity soon = lot(1L, "0.00", LocalDateTime.now().plusDays(10));
+        private final StoreCreditTransactionEntity later = lot(2L, "80.00", LocalDateTime.now().plusDays(200));
+
+        @BeforeEach
+        void movements() {
+            // Spent 30 from lot 1 and 20 from lot 2.
+            when(repository.findOrderMovements(5L)).thenReturn(List.of(
+                    movement(StoreCreditTransactionType.USE, 1L, "-30.00"), movement(StoreCreditTransactionType.USE, 2L, "-20.00")));
+            lenient().when(repository.lockById(1L)).thenReturn(Optional.of(soon));
+            lenient().when(repository.lockById(2L)).thenReturn(Optional.of(later));
+        }
+
+        @Test
+        @DisplayName("partial: the lot expiring last gets it back first, keeping its expiry date")
+        void partialToLatestLotFirst() {
+            assertThat(service.restoreForOrder(order, new BigDecimal("25.00"))).isEqualByComparingTo("25.00");
+
+            assertThat(later.getRemainingAmount()).isEqualByComparingTo("100.00");
+            assertThat(soon.getRemainingAmount()).isEqualByComparingTo("5.00");
+            assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("25.00");
+            assertThat(movementsSaved()).extracting(StoreCreditTransactionEntity::getType, StoreCreditTransactionEntity::getLotId,
+                            StoreCreditTransactionEntity::getAmount)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(StoreCreditTransactionType.RESTORE, 2L, new BigDecimal("20.00")),
+                            org.assertj.core.groups.Tuple.tuple(StoreCreditTransactionType.RESTORE, 1L, new BigDecimal("5.00")));
+        }
+
+        @Test
+        @DisplayName("all: everything the order still holds, order back to 0")
+        void all() {
+            assertThat(service.restoreAllForOrder(order)).isEqualByComparingTo("50.00");
+
+            assertThat(soon.getRemainingAmount()).isEqualByComparingTo("30.00");
+            assertThat(later.getRemainingAmount()).isEqualByComparingTo("100.00");
+            assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("0");
+        }
+
+        @Test
+        @DisplayName("an earlier RESTORE counts: only what is still held goes back")
+        void earlierRestoreCounts() {
+            when(repository.findOrderMovements(5L)).thenReturn(List.of(
+                    movement(StoreCreditTransactionType.USE, 1L, "-30.00"), movement(StoreCreditTransactionType.USE, 2L, "-20.00"),
+                    movement(StoreCreditTransactionType.RESTORE, 2L, "20.00")));
+            order.setStoreCreditAmount(new BigDecimal("30.00"));
+
+            assertThat(service.restoreAllForOrder(order)).isEqualByComparingTo("30.00");
+            assertThat(soon.getRemainingAmount()).isEqualByComparingTo("30.00");
+            assertThat(later.getRemainingAmount()).isEqualByComparingTo("80.00");
+        }
+    }
+
+    @Test
+    @DisplayName("restoreAllForOrder of an order without store credit: nothing read or written")
+    void restoreWithoutCredit() {
+        assertThat(service.restoreAllForOrder(OrderEntity.builder().id(9L).build())).isEqualByComparingTo("0");
+        verify(repository, never()).findOrderMovements(any());
     }
 }

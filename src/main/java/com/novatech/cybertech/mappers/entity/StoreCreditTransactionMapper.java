@@ -10,5 +10,6 @@ public interface StoreCreditTransactionMapper {
 
     @Mapping(target = "typeLabel", source = "type.label")
     @Mapping(target = "returnUuid", source = "returnRequest.uuid")
+    @Mapping(target = "orderUuid", source = "order.uuid")
     StoreCreditTransactionResponseDto toResponseDto(StoreCreditTransactionEntity entity);
 }
