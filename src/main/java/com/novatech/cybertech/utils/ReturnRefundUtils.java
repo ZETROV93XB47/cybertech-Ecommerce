@@ -58,10 +58,26 @@ public final class ReturnRefundUtils {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** What is left to refund for an accepted return: its refund amount minus what Stripe already accepted, never negative. */
+    /**
+     * What is left to refund on the card for an accepted return: its card part
+     * ({@link #cardPartOf}) minus what Stripe already accepted, never negative.
+     */
     public static BigDecimal outstandingRefund(final OrderEntity order, final ReturnRequestEntity returnRequest) {
+        return cardPartOf(returnRequest).subtract(effectiveRefundedAmount(order, returnRequest.getUuid())).max(BigDecimal.ZERO);
+    }
+
+    /** Part of the refund given back to the order's store credit (lot C2b), 0 without. */
+    public static BigDecimal storeCreditRestoredOf(final ReturnRequestEntity returnRequest) {
+        return returnRequest.getStoreCreditRestoredAmount() == null ? BigDecimal.ZERO : returnRequest.getStoreCreditRestoredAmount();
+    }
+
+    /**
+     * Part of the refund not given back to the order's store credit: refunded on the card, or
+     * credited as a new store credit lot for a {@code STORE_CREDIT} return. Never negative.
+     */
+    public static BigDecimal cardPartOf(final ReturnRequestEntity returnRequest) {
         final BigDecimal refundAmount = returnRequest.getRefundAmount() == null ? BigDecimal.ZERO : returnRequest.getRefundAmount();
-        return refundAmount.subtract(effectiveRefundedAmount(order, returnRequest.getUuid())).max(BigDecimal.ZERO);
+        return refundAmount.subtract(storeCreditRestoredOf(returnRequest)).max(BigDecimal.ZERO);
     }
 
     /** The refund method of a return; {@code CARD} for a return requested before store credit existed. */

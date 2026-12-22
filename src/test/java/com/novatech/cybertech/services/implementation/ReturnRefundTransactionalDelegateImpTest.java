@@ -157,6 +157,29 @@ class ReturnRefundTransactionalDelegateImpTest {
         }
 
         @Test
+        void partGivenBackToTheStoreCredit_onlyTheCardPartIsRefunded() {
+            returnRequest.setStoreCreditRestoredAmount(new BigDecimal("270.00"));
+            when(paymentService.refundWithIdempotencyKey(any(), any(), any(), anyString()))
+                    .thenAnswer(invocation -> refundRow(invocation.getArgument(3), invocation.getArgument(2), PaymentAttemptStatus.SUCCESS));
+
+            assertThat(delegate.requestWithinTransaction(returnRequest.getUuid())).isTrue();
+
+            verify(paymentService).refundWithIdempotencyKey(order, payment, new Money(new BigDecimal("230.00"), CurrencyCode.EUR),
+                    "return-" + returnRequest.getUuid());
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        }
+
+        @Test
+        void wholeRefundGivenBackToTheStoreCredit_isConfirmedAtOnceWithoutStripe() {
+            returnRequest.setStoreCreditRestoredAmount(returnRequest.getRefundAmount());
+
+            assertThat(delegate.requestWithinTransaction(returnRequest.getUuid())).isTrue();
+
+            verifyNoInteractions(paymentService);
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        }
+
+        @Test
         void zeroRefund_isConfirmedAtOnceWithoutStripe() {
             returnRequest.setRefundAmount(BigDecimal.ZERO);
 

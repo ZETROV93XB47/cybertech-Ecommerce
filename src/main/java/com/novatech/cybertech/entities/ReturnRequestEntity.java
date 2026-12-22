@@ -124,6 +124,14 @@ public class ReturnRequestEntity extends BaseEntity<Long> {
     @Column(name = "refundShippingAmount", precision = 19, scale = 2)
     private BigDecimal refundShippingAmount;
 
+    /**
+     * Part of {@link #refundAmount} given back to the store credit the order was paid with (lot C2b,
+     * docs/store-credit.md), to the lots it came from, at the acceptance. The rest goes to the card
+     * (or, for a {@code STORE_CREDIT} return, to a new store credit lot). Null = 0.
+     */
+    @Column(name = "storeCreditRestoredAmount", precision = 19, scale = 2)
+    private BigDecimal storeCreditRestoredAmount;
+
     /** VAT of {@link #refundAmount} per rate, from the lines' frozen rates (future credit note). Like {@code OrderEntity#vatBreakdown}. */
     @Type(JsonType.class)
     @Column(name = "vatBreakdown", columnDefinition = "json")

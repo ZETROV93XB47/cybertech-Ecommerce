@@ -842,3 +842,9 @@ ALTER TABLE orderTable
 
 ALTER TABLE invoiceTable
     ADD COLUMN paidByStoreCredit DECIMAL(19, 2) NULL; -- part payée par bon d'achat, imprimée sur la facture
+
+-- ============================================================================================
+-- TVA 2/2, lot C2b : retour d'une commande payée en partie par bon d'achat (docs/store-credit.md)
+-- ============================================================================================
+ALTER TABLE returnRequestTable
+    ADD COLUMN storeCreditRestoredAmount DECIMAL(19, 2) NULL; -- part du remboursement rendue au bon d'achat de la commande (null = 0)

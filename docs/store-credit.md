@@ -1,8 +1,8 @@
 # Bon d'achat (store credit)
 
 Livré le 2026-12-17 (TVA 2/2, lot C1 : **gagner** un bon d'achat) et le 2026-12-22 (lot C2 :
-**l'utiliser** au paiement). Spec : `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md` §7.
-Reste à faire (lot C2b) : le retour d'une commande payée en partie par bon (voir « Limite connue »).
+**l'utiliser** au paiement), puis le 2026-12-22 (lot C2b : **retour** d'une commande payée en partie
+par bon). Spec : `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md` §7.
 
 ## Gagner
 
@@ -56,11 +56,27 @@ Reste à faire (lot C2b) : le retour d'une commande payée en partie par bon (vo
   bancaire : y € » (`invoiceTable.paidByStoreCredit`, exposé dans `InvoiceResponseDto`).
 - **Réponses** : `OrderResponseDto.storeCreditAmount` et `cardAmount`.
 
-## Limite connue (lot C2b)
+## Retour d'une commande payée par bon (lot C2b)
 
-Le retour d'une commande payée en partie par bon n'est pas encore partagé entre carte et bon : le
-remboursement d'un retour carte reste plafonné à ce qui a été payé par carte. À faire : rendre au
-bon la part payée par bon, rembourser le reste sur la carte (et le e-mail correspondant).
+- **Plafond** : le remboursement d'un retour se calcule comme avant, plafonné à ce qui reste payé,
+  **carte et bon** (`ReturnSettlementTransactionalDelegateImp.remainingCardPaid` + `orderTable.storeCreditAmount`).
+  Un retour total rembourse donc toute la commande, même payée à 100 % par bon.
+- **Partage, carte d'abord** (comme `updateOrder`) : la part carte va jusqu'à ce qui reste payé par
+  carte (paiements moins remboursements Stripe, moins la part carte des retours précédents encore à
+  rembourser ou passés en bon) ; le reste est **rendu au bon à l'acceptation**, aux lots d'origine
+  (mouvements `RESTORE`, date de validité d'origine, `restoreForOrder`). Ce montant est figé sur le
+  retour : `returnRequestTable.storeCreditRestoredAmount`, exposé dans `ReturnRequestResponseDto`.
+- **Retour carte** (`refundMethod = CARD`) : Stripe ne rembourse que la part carte
+  (`ReturnRefundUtils.cardPartOf`, utilisé par `outstandingRefund`) ; le retour passe `REFUNDED` sur
+  `charge.refunded`. **Part carte nulle** (commande payée par bon seulement, ou part carte déjà
+  épuisée) : `REFUNDED` aussitôt à l'acceptation, sans Stripe, commande `RETURNED` si le retour est total.
+- **Retour en bon** (`refundMethod = STORE_CREDIT`) : la part payée par bon retourne à ses lots
+  d'origine, seule la part carte devient un nouveau lot de 12 mois (`creditForReturn` crédite
+  `cardPartOf`).
+- **Avoir** : inchangé, sur tout le remboursement (le bon est un moyen de paiement).
+- **E-mail `return-refunded`** : « x € ont été rendus à ce bon d'achat, avec sa date de validité
+  d'origine, et y € remboursés sur votre moyen de paiement » (ou « crédités sur votre bon d'achat ») ;
+  sans part carte, plus de phrase sur le délai bancaire.
 
 ## Mouvements (`storeCreditTable`)
 

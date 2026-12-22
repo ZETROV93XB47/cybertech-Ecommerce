@@ -69,6 +69,32 @@ class ReturnRefundedEmailTemplateTest {
     }
 
     @Test
+    @DisplayName("order paid in part by store credit: the part given back to it, then the card part")
+    void partGivenBackToTheStoreCredit() {
+        final Map<String, Object> variables = variables();
+        variables.put("storeCredit", false);
+        variables.put("storeCreditRestoredAmount", new BigDecimal("270.00"));
+        variables.put("newRefundAmount", new BigDecimal("330.00"));
+
+        assertThat(render(variables)).contains("<span>270.00</span> € ont été rendus à ce bon d'achat")
+                .contains("<span>330.00</span> €").contains("remboursés sur votre moyen de paiement")
+                .contains("moyen de paiement sous quelques jours");
+    }
+
+    @Test
+    @DisplayName("order paid by store credit only: everything back to it, no card sentence")
+    void allGivenBackToTheStoreCredit() {
+        final Map<String, Object> variables = variables();
+        variables.put("storeCredit", false);
+        variables.put("storeCreditRestoredAmount", new BigDecimal("600.00"));
+        variables.put("newRefundAmount", BigDecimal.ZERO);
+
+        assertThat(render(variables)).contains("<span>600.00</span> € ont été rendus à ce bon d'achat")
+                .doesNotContain("remboursés sur votre moyen de paiement").doesNotContain("moyen de paiement sous quelques jours")
+                .doesNotContain("pendant 12 mois");
+    }
+
+    @Test
     @DisplayName("refund of a return accepted before credit notes existed: no VAT block, no credit note sentence")
     void withoutCreditNote() {
         assertThat(render(variables())).doesNotContain("Total HT").doesNotContain("avoir");

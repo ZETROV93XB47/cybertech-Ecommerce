@@ -193,6 +193,120 @@ class ReturnSettlementTransactionalDelegateImpTest {
         assertThat(returnRequest.getRefundAmount()).isEqualByComparingTo("530.00");
     }
 
+    // ---- Lot C2b: order paid in part (or in full) by store credit ----
+
+    @Test
+    void accept_card_orderPaidInPartByStoreCredit_partialReturn_takesTheCardFirst() {
+        paidByCardAndStoreCredit("730.00", "300.00");
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1));
+
+        final ReturnRequestResponseDto response = inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(response.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(response.getStoreCreditRestoredAmount()).isNull();
+        verify(storeCreditService, never()).restoreForOrder(any(), any());
+        assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("300.00");
+        assertThat(publishedEvent()).isInstanceOf(ReturnAcceptedEvent.class);
+    }
+
+    @Test
+    void accept_card_orderPaidInPartByStoreCredit_totalReturn_givesTheStoreCreditPartBack() {
+        paidByCardAndStoreCredit("730.00", "300.00");
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 2), item(mouse, 1));
+
+        final ReturnRequestResponseDto response = inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        // The whole order is refunded: 730 on the card (after commit), 300 back to the store credit now.
+        assertThat(response.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(response.getRefundAmount()).isEqualByComparingTo("1030.00");
+        assertThat(response.getStoreCreditRestoredAmount()).isEqualByComparingTo("300.00");
+        verify(storeCreditService).restoreForOrder(order, new BigDecimal("300.00"));
+        assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("0.00");
+        assertThat(returnRequest.getRefundedAt()).isNull();
+        assertThat(publishedEvent()).isInstanceOf(ReturnAcceptedEvent.class);
+    }
+
+    @Test
+    void accept_card_secondReturn_afterTheCardPartIsUsedUp_goesBackToTheStoreCredit() {
+        paidByCardAndStoreCredit("730.00", "300.00");
+        final ReturnRequestEntity earlier = aReturn(2L, ReturnStatus.ACCEPTED, ReturnReason.WITHDRAWAL, item(laptop, 1));
+        earlier.setRefundAmount(new BigDecimal("500.00"));
+        earlier.setRefundShippingAmount(BigDecimal.ZERO);
+        returnsOfTheOrder.add(earlier);
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1));
+
+        inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        // 730 card - 500 still owed by the earlier return = 230 on the card, 270 back to the store credit.
+        assertThat(returnRequest.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(returnRequest.getStoreCreditRestoredAmount()).isEqualByComparingTo("270.00");
+        assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("30.00");
+        assertThat(publishedEvent()).isInstanceOf(ReturnAcceptedEvent.class);
+    }
+
+    @Test
+    void accept_card_orderPaidByStoreCreditOnly_isRefundedAtOnce_withoutStripe() {
+        paidByCardAndStoreCredit(null, "1030.00");
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 1));
+
+        final ReturnRequestResponseDto response = inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(response.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(response.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(response.getStoreCreditRestoredAmount()).isEqualByComparingTo("500.00");
+        assertThat(returnRequest.getRefundedAt()).isEqualTo(returnRequest.getAcceptedAt());
+        assertThat(order.getReturnedAmount()).isEqualByComparingTo("500.00");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        verify(storeCreditService, never()).creditForReturn(any());
+        verify(orderRepository).save(order);
+        assertThat(publishedEvent()).isInstanceOf(ReturnRefundedEvent.class);
+    }
+
+    @Test
+    void accept_card_orderPaidByStoreCreditOnly_totalReturn_closesTheOrder() {
+        paidByCardAndStoreCredit(null, "1030.00");
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 2), item(mouse, 1));
+
+        inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(returnRequest.getRefundAmount()).isEqualByComparingTo("1030.00");
+        assertThat(returnRequest.getStoreCreditRestoredAmount()).isEqualByComparingTo("1030.00");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        assertThat(order.getStoreCreditAmount()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void accept_storeCredit_orderPaidInPartByStoreCredit_restoresThatPartAndCreditsTheRest() {
+        paidByCardAndStoreCredit("730.00", "300.00");
+        final ReturnRequestEntity returnRequest = aReceivedReturn(1L, ReturnReason.WITHDRAWAL, item(laptop, 2), item(mouse, 1));
+        returnRequest.setRefundMethod(RefundMethod.STORE_CREDIT);
+
+        inspect(returnRequest, ReturnInspectionDecision.ACCEPT, null);
+
+        // 300 back to the lots the order used (their expiry), the 730 paid by card as a new lot.
+        assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(returnRequest.getStoreCreditRestoredAmount()).isEqualByComparingTo("300.00");
+        verify(storeCreditService).restoreForOrder(order, new BigDecimal("300.00"));
+        verify(storeCreditService).creditForReturn(returnRequest);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+    }
+
+    /** The order's 1030 paid {@code card} by card ({@code null} = no card payment) and {@code storeCredit} by store credit. */
+    private void paidByCardAndStoreCredit(final String card, final String storeCredit) {
+        order.getPaymentAttempts().clear();
+        if (card != null) {
+            order.getPaymentAttempts().add(PaymentEntityBuilder.aValidPaymentBuilder().id(1L)
+                    .amount(new Money(new BigDecimal(card), CurrencyCode.EUR)).orderEntity(order).build());
+        }
+        order.setStoreCreditAmount(new BigDecimal(storeCredit));
+        when(storeCreditService.restoreForOrder(eq(order), any(BigDecimal.class))).thenAnswer(invocation -> {
+            final BigDecimal restored = invocation.<BigDecimal>getArgument(1).min(order.getStoreCreditAmount());
+            order.setStoreCreditAmount(order.getStoreCreditAmount().subtract(restored));
+            return restored;
+        });
+    }
+
     @ParameterizedTest
     @EnumSource(value = ReturnReason.class, names = {"WITHDRAWAL", "WRONG_ITEM"})
     void accept_resaleableReason_isRestocked(final ReturnReason reason) {

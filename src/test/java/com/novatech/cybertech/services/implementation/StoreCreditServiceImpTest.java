@@ -91,6 +91,19 @@ class StoreCreditServiceImpTest {
         }
 
         @Test
+        @DisplayName("order paid in part by store credit: only the part not given back to it is credited (lot C2b)")
+        void withoutThePartGivenBack() {
+            returnRequest.setStoreCreditRestoredAmount(new BigDecimal("300.00"));
+            when(repository.findByReturnRequest_Id(3L)).thenReturn(Optional.empty());
+            when(repository.save(any(StoreCreditTransactionEntity.class))).thenAnswer(call -> call.getArgument(0));
+
+            final StoreCreditTransactionEntity lot = service.creditForReturn(returnRequest).orElseThrow();
+
+            assertThat(lot.getAmount()).isEqualByComparingTo("219.00");
+            assertThat(lot.getRemainingAmount()).isEqualByComparingTo("219.00");
+        }
+
+        @Test
         @DisplayName("return already credited: its lot, nothing written")
         void idempotent() {
             final StoreCreditTransactionEntity existing = lot("519.00", LocalDateTime.now().plusDays(10));

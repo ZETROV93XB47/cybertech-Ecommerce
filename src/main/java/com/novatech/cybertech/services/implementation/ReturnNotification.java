@@ -26,6 +26,8 @@ public abstract class ReturnNotification extends AbstractNotification {
     private static final String REFUND_AMOUNT_KEY = "refundAmount";
     private static final String CREDIT_NOTE_NUMBER_KEY = "creditNoteNumber";
     private static final String STORE_CREDIT_KEY = "storeCredit";
+    private static final String STORE_CREDIT_RESTORED_KEY = "storeCreditRestoredAmount";
+    private static final String NEW_REFUND_AMOUNT_KEY = "newRefundAmount";
 
     /** The template (and subject) of this return notification. */
     protected abstract EmailTemplateType templateType();
@@ -45,6 +47,10 @@ public abstract class ReturnNotification extends AbstractNotification {
         variables.put(REFUND_AMOUNT_KEY, payload.getRefundAmount());
         variables.put(CREDIT_NOTE_NUMBER_KEY, payload.getCreditNoteNumber());
         variables.put(STORE_CREDIT_KEY, payload.isStoreCredit());
+        // Lot C2b: the part back to the order's store credit, and the rest (card or new store credit).
+        variables.put(STORE_CREDIT_RESTORED_KEY, payload.getStoreCreditRestoredAmount());
+        variables.put(NEW_REFUND_AMOUNT_KEY, payload.getStoreCreditRestoredAmount() == null || payload.getRefundAmount() == null ? null
+                : payload.getRefundAmount().subtract(payload.getStoreCreditRestoredAmount()));
         context.setTemplateVariables(NotificationVatUtils.withVat(variables, payload.getTotalExclTax(), payload.getTotalVat(),
                 payload.getVatBreakdown()));
     }

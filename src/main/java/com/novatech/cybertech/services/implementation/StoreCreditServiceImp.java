@@ -10,6 +10,7 @@ import com.novatech.cybertech.mappers.entity.StoreCreditTransactionMapper;
 import com.novatech.cybertech.repositories.StoreCreditTransactionRepository;
 import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
+import com.novatech.cybertech.utils.ReturnRefundUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,7 +56,8 @@ public class StoreCreditServiceImp implements StoreCreditService {
             log.info("Return {} already credited as store credit ({})", returnRequest.getUuid(), existing.get().getAmount());
             return existing;
         }
-        final BigDecimal amount = Optional.ofNullable(returnRequest.getRefundAmount()).orElse(BigDecimal.ZERO);
+        // The part given back to the order's own store credit (lot C2b) is not credited again.
+        final BigDecimal amount = ReturnRefundUtils.cardPartOf(returnRequest);
         if (amount.signum() <= 0) {
             return Optional.empty();
         }

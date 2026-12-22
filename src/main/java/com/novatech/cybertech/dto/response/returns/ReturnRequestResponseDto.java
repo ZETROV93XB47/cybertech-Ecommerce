@@ -57,6 +57,10 @@ public class ReturnRequestResponseDto {
     @Schema(description = "Part of refundAmount refunding the order's shipping: only when every unit of the order is returned, 0 otherwise",
             example = "0.00", types = {"number", "null"})
     private BigDecimal refundShippingAmount;
+    @Schema(description = "Part of refundAmount given back to the store credit the order was paid with (original lots and expiry dates); "
+            + "the rest is refunded on the card, or credited as new store credit for a STORE_CREDIT return. Null or 0 without",
+            example = "30.00", types = {"number", "null"})
+    private BigDecimal storeCreditRestoredAmount;
     @Schema(description = "This return completes the return of every unit of the order (shipping refunded, order RETURNED once refunded)")
     private boolean totalReturn;
     @Schema(description = "VAT of refundAmount per rate (frozen line rates, shipping at the main rate), highest rate first; null before ACCEPTED",

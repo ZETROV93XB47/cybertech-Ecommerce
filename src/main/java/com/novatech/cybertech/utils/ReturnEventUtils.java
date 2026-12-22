@@ -33,6 +33,8 @@ public final class ReturnEventUtils {
                 .vatBreakdown(returnRequest.getVatBreakdown())
                 .creditNoteNumber(returnRequest.getCreditNoteNumber())
                 .storeCredit(ReturnRefundUtils.isStoreCredit(returnRequest))
+                .storeCreditRestoredAmount(ReturnRefundUtils.storeCreditRestoredOf(returnRequest).signum() > 0
+                        ? returnRequest.getStoreCreditRestoredAmount() : null)
                 .userContactDto(returnRequest.getUser() != null ? UserContactUtils.toUserContact(returnRequest.getUser()) : null)
                 .build();
     }
@@ -52,6 +54,7 @@ public final class ReturnEventUtils {
                 .vatBreakdown(event.getVatBreakdown())
                 .creditNoteNumber(event.getCreditNoteNumber())
                 .storeCredit(event.isStoreCredit())
+                .storeCreditRestoredAmount(event.getStoreCreditRestoredAmount())
                 .build();
     }
 

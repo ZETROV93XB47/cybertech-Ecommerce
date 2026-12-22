@@ -235,6 +235,11 @@ relecture de cette section avant de commencer.
 > annulation automatique / suppression / remboursement total, `updateOrder` : baisse remboursée d'abord
 > sur la carte puis rendue au bon, facture « Payé par bon d'achat »). **C2b à faire** : retour d'une
 > commande payée en partie par bon (partage carte / bon du remboursement).
+>
+> **Avancement (2026-12-22, suite)** : **C2b fait** : le retour est plafonné à ce qui reste payé carte + bon ;
+> part carte d'abord, le reste rendu au bon à l'acceptation (lots d'origine, `storeCreditRestoredAmount`) ;
+> part carte nulle → `REFUNDED` aussitôt sans Stripe ; retour en bon : seule la part carte devient un
+> nouveau lot ; e-mail avec le partage. Le lot C est terminé.
 
 ## 8. Tests
 

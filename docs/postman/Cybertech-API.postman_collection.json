@@ -2872,7 +2872,7 @@
                 }
               ]
             },
-            "description": "Status, tracking number, refusal reason, refunded amount (`refundAmount`, shipping included in `refundShippingAmount`), restocked items, VAT breakdown of the refund and the dates of each step.\n\n- Roles: any authenticated user (own returns only)\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 404 RETURN_REQUEST_NOT_FOUND (unknown, or another user's)."
+            "description": "Status, tracking number, refusal reason, refunded amount (`refundAmount`, shipping included in `refundShippingAmount`; `storeCreditRestoredAmount` = part given back to the store credit the order was paid with, the rest on the card), restocked items, VAT breakdown of the refund and the dates of each step.\n\n- Roles: any authenticated user (own returns only)\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 404 RETURN_REQUEST_NOT_FOUND (unknown, or another user's)."
           },
           "event": [
             {

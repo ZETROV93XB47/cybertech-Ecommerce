@@ -62,6 +62,35 @@ class ReturnRefundUtilsTest {
     }
 
     @Test
+    void cardPart_isTheRefundMinusThePartGivenBackToTheOrdersStoreCredit() {
+        final OrderEntity order = OrderEntityBuilder.aValidOrder();
+        order.getPaymentAttempts().add(refund("return-" + RETURN_UUID, "100.00", PaymentAttemptStatus.SUCCESS));
+        final ReturnRequestEntity returnRequest = ReturnRequestEntity.builder().uuid(RETURN_UUID).refundAmount(new BigDecimal("500.00"))
+                .storeCreditRestoredAmount(new BigDecimal("270.00")).build();
+
+        assertThat(ReturnRefundUtils.storeCreditRestoredOf(returnRequest)).isEqualByComparingTo("270.00");
+        assertThat(ReturnRefundUtils.cardPartOf(returnRequest)).isEqualByComparingTo("230.00");
+        // Only the card part is owed by Stripe.
+        assertThat(ReturnRefundUtils.outstandingRefund(order, returnRequest)).isEqualByComparingTo("130.00");
+        returnRequest.setStoreCreditRestoredAmount(null);
+        assertThat(ReturnRefundUtils.storeCreditRestoredOf(returnRequest)).isEqualByComparingTo("0");
+        assertThat(ReturnRefundUtils.cardPartOf(returnRequest)).isEqualByComparingTo("500.00");
+        returnRequest.setRefundAmount(null);
+        assertThat(ReturnRefundUtils.cardPartOf(returnRequest)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void event_carriesThePartGivenBackToTheStoreCredit_onlyWhenPositive() {
+        final ReturnRequestEntity returnRequest = ReturnRequestEntity.builder().uuid(RETURN_UUID).refundAmount(new BigDecimal("500.00"))
+                .storeCreditRestoredAmount(new BigDecimal("270.00")).build();
+
+        assertThat(ReturnEventUtils.toPayload(ReturnEventUtils.toEventDto(returnRequest)).getStoreCreditRestoredAmount())
+                .isEqualByComparingTo("270.00");
+        returnRequest.setStoreCreditRestoredAmount(BigDecimal.ZERO);
+        assertThat(ReturnEventUtils.toEventDto(returnRequest).getStoreCreditRestoredAmount()).isNull();
+    }
+
+    @Test
     void event_carriesTheReturnTheOrderAndTheCustomer_thenThePayload() {
         final OrderEntity order = OrderEntityBuilder.aValidOrder();
         final ReturnRequestEntity returnRequest = ReturnRequestEntity.builder().uuid(RETURN_UUID).order(order)

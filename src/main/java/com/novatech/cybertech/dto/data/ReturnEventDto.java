@@ -36,4 +36,6 @@ public class ReturnEventDto {
     private String creditNoteNumber;
     /** STORE_CREDIT: the refund went to the customer's store credit. */
     private boolean storeCredit;
+    /** Part of the refund given back to the store credit the order was paid with (lot C2b); null without. */
+    private BigDecimal storeCreditRestoredAmount;
 }

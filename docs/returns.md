@@ -146,6 +146,14 @@ notification `RETURN_REFUNDED` (l'e-mail dit « crédité sur votre bon d'achat 
 suivants de la commande, « ce qui reste payé » retire les montants passés en bon d'achat (la
 carte, elle, n'a rien vu passer).
 
+## Commande payée en partie par bon d'achat (lot C2b)
+
+« Ce qui reste payé » compte la carte **et** le bon encore appliqué à la commande. Le remboursement
+va d'abord sur la carte, jusqu'à ce qui reste payé par carte ; le reste est rendu au bon à
+l'acceptation, aux lots d'origine (`storeCreditRestoredAmount` sur le retour). Stripe ne rembourse
+que la part carte ; sans part carte, le retour passe `REFUNDED` aussitôt. Détails :
+`docs/store-credit.md`, « Retour d'une commande payée par bon ».
+
 ## Remboursement et confirmation
 
 - `PaymentService#refundWithIdempotencyKey` : un appel Stripe par paiement capturé (le plus

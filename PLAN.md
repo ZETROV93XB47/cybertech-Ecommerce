@@ -1,5 +1,12 @@
 # Plan
 
+- [x] **Session du 2026-12-22 (suite) — TVA 2/2, lot C2b : retour d'une commande payée en partie par bon d'achat** (estimé ~1 h 30). `mvnw test` 3 375 / 0 échec / 17 ignorés ; `ReturnFlowIT` 14/14, `OrderFlowIT` 21/21, `InvoiceFlowIT` 3/3.
+  - [x] `returnRequestTable.storeCreditRestoredAmount` (entité, DTO, schéma) ; `ReturnRefundUtils.cardPartOf` / `storeCreditRestoredOf`, `outstandingRefund` sur la part carte ; tests.
+  - [x] Règlement : plafond = reste payé carte + bon, part carte d'abord, reste rendu au bon (`restoreForOrder`) à l'acceptation ; part carte nulle → `REFUNDED` aussitôt ; retour en bon : seule la part carte devient un nouveau lot ; tests.
+  - [x] Stripe (`ReturnRefundTransactionalDelegateImp`) : ne rembourse que la part carte ; tests.
+  - [x] E-mail `return-refunded` : part rendue au bon / part carte (événement, payload, notification, template) ; tests.
+  - [x] 2 ITs `ReturnFlowIT`, `mvnw test` vert, docs, Postman, schéma, `progress.md`, commit.
+
 - [x] **Session du 2026-12-22 — TVA 2/2, lot C2 : utiliser le bon d'achat au paiement** (estimé ~2 h ; les retours d'une commande payée en partie par bon = lot C2b, session suivante). `mvnw test` 3 360 / 0 échec / 17 ignorés ; `OrderFlowIT` 21/21, `ReturnFlowIT` 12/12, `InvoiceFlowIT` 3/3.
   - [x] `StoreCreditTransactionType` `USE` / `RESTORE`, lien `orderId` sur `storeCreditTable`, `orderTable.storeCreditAmount` ; `StoreCreditService` : solde utilisable, dépense sur une commande (lots verrouillés, ceux qui expirent d'abord), restitution partielle ou totale (idempotente) ; tests.
   - [x] Devis : `useStoreCredit` → `storeCreditBalance`, `storeCreditApplied`, `amountToPay` ; tests.

@@ -70,8 +70,13 @@
 
     <p th:if="${creditNoteNumber != null}">L'avoir <strong th:text="${creditNoteNumber}">AV-2026-000001</strong> est disponible dans votre espace client, rubrique « Mes avoirs ».</p>
 
-    <p th:if="${storeCredit}">Le montant a été crédité sur votre bon d'achat, utilisable sur vos prochaines commandes pendant 12 mois. Votre solde est visible dans votre espace client, rubrique « Mon bon d'achat ».</p>
-    <p th:unless="${storeCredit}">Le remboursement apparaît sur votre moyen de paiement sous quelques jours ouvrés, selon votre banque.</p>
+    <p th:if="${storeCreditRestoredAmount != null}">Votre commande avait été payée en partie par bon d'achat :
+        <span th:text="${storeCreditRestoredAmount}">0.00</span> € ont été rendus à ce bon d'achat, avec sa date de validité d'origine<span
+                th:if="${newRefundAmount != null and newRefundAmount.signum() > 0}">, et <span th:text="${newRefundAmount}">0.00</span> €
+            <span th:text="${storeCredit == true} ? 'crédités sur votre bon d\'achat' : 'remboursés sur votre moyen de paiement'">remboursés sur votre moyen de paiement</span></span>.</p>
+
+    <p th:if="${storeCredit == true and (newRefundAmount == null or newRefundAmount.signum() > 0)}">Le montant a été crédité sur votre bon d'achat, utilisable sur vos prochaines commandes pendant 12 mois. Votre solde est visible dans votre espace client, rubrique « Mon bon d'achat ».</p>
+    <p th:if="${storeCredit != true and (newRefundAmount == null or newRefundAmount.signum() > 0)}">Le remboursement apparaît sur votre moyen de paiement sous quelques jours ouvrés, selon votre banque.</p>
 
     <div class="footer">
         Cybertech - Merci de votre confiance

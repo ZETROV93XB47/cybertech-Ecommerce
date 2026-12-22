@@ -72,6 +72,31 @@ class ReturnNotificationTest {
     }
 
     @Test
+    void partGivenBackToTheStoreCredit_andTheRest() {
+        final NotificationContext<ReturnNotificationPayload> ctx = NotificationContext.<ReturnNotificationPayload>builder()
+                .payload(ReturnNotificationPayload.builder().orderUuid(UUID.randomUUID()).refundAmount(new BigDecimal("500.00"))
+                        .storeCreditRestoredAmount(new BigDecimal("270.00")).build())
+                .build();
+
+        new ReturnRefundedNotification().sendNotification(ctx, notificationProcessor);
+
+        assertThat(ctx.getTemplateVariables())
+                .containsEntry("storeCreditRestoredAmount", new BigDecimal("270.00"))
+                .containsEntry("newRefundAmount", new BigDecimal("230.00"));
+    }
+
+    @Test
+    void withoutStoreCreditGivenBack_noSplit() {
+        final NotificationContext<ReturnNotificationPayload> ctx = NotificationContext.<ReturnNotificationPayload>builder()
+                .payload(ReturnNotificationPayload.builder().orderUuid(UUID.randomUUID()).refundAmount(new BigDecimal("500.00")).build())
+                .build();
+
+        new ReturnRefundedNotification().sendNotification(ctx, notificationProcessor);
+
+        assertThat(ctx.getTemplateVariables()).containsEntry("storeCreditRestoredAmount", null).containsEntry("newRefundAmount", null);
+    }
+
+    @Test
     void wrongPayloadType_throws() {
         final NotificationContext<ShippingConfirmationPayload> ctx = NotificationContext.<ShippingConfirmationPayload>builder()
                 .payload(ShippingConfirmationPayload.builder().orderUuid(UUID.randomUUID()).build())

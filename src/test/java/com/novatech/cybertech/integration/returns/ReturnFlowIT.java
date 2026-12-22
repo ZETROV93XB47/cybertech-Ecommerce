@@ -1,6 +1,8 @@
 package com.novatech.cybertech.integration.returns;
 
 import com.novatech.cybertech.repositories.StoreCreditTransactionRepository;
+import com.novatech.cybertech.entities.StoreCreditTransactionEntity;
+import com.novatech.cybertech.entities.enums.StoreCreditTransactionType;
 import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.CreditNoteEntity;
 import com.novatech.cybertech.entities.InvoiceEntity;
@@ -580,6 +582,64 @@ class ReturnFlowIT {
     }
 
     @Test
+    @DisplayName("lot C2b: order paid 730 by card + 300 by store credit, total return -> 730 on the card, 300 back to the store credit")
+    void totalReturnOfAnOrderPaidInPartByStoreCreditSplitsTheRefund() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrderWithStoreCredit(new BigDecimal("300.00"));
+        stripeRefundsSucceed();
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL,
+                item(order, 0, 2), item(order, 1, 1))));
+
+        transitAndInspect(returnUuid);
+
+        final ReturnRequestEntity accepted = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(accepted.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(accepted.getRefundAmount()).isEqualByComparingTo("1030.00");
+        assertThat(accepted.getStoreCreditRestoredAmount()).isEqualByComparingTo("300.00");
+        verify(stripeProcessor).refund(eq(order.getUuid()), eq(new Money(new BigDecimal("730.00"), CurrencyCode.EUR)),
+                eq("return-" + returnUuid), eq(STRIPE_PAYMENT_ID));
+        // The store credit part is back at once, on the lot the order used.
+        mockMvc.perform(get(MY_STORE_CREDIT).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.balance").value(300.0));
+        mockMvc.perform(get(MY_STORE_CREDIT + "/history").with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.content[*].type").value(org.hamcrest.Matchers.hasItem("RESTORE")));
+
+        confirmRefundWebhook(order);
+
+        mockMvc.perform(get(MY_RETURN, returnUuid).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(hasStatus(ReturnStatus.REFUNDED))
+                .andExpect(jsonPath("$.storeCreditRestoredAmount").value(300.0));
+        final OrderEntity returned = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(returned.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        assertThat(returned.getReturnedAmount()).isEqualByComparingTo("1030.00");
+        assertThat(returned.getStoreCreditAmount()).isEqualByComparingTo("0");
+        awaitNotifications(NotificationType.RETURN_REFUNDED);
+    }
+
+    @Test
+    @DisplayName("lot C2b: order paid by store credit only, partial return -> back to the store credit, REFUNDED at once without Stripe")
+    void returnOfAnOrderPaidByStoreCreditOnlyIsRefundedAtOnce() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrderWithStoreCredit(new BigDecimal("1030.00"));
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL,
+                item(order, 0, 1))));
+
+        transitAndInspect(returnUuid);
+
+        final ReturnRequestEntity refunded = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(refunded.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(refunded.getRefundAmount()).isEqualByComparingTo("500.00");
+        assertThat(refunded.getStoreCreditRestoredAmount()).isEqualByComparingTo("500.00");
+        assertThat(refunded.getRefundRequestedAt()).isNull();
+        verify(stripeProcessor, never()).refund(any(), any(), any(), any());
+        mockMvc.perform(get(MY_STORE_CREDIT).with(jwtUser(user.getKeycloakId())).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.balance").value(500.0));
+        final OrderEntity stillDelivered = orderRepository.findByUuid(order.getUuid()).orElseThrow();
+        assertThat(stillDelivered.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        assertThat(stillDelivered.getReturnedAmount()).isEqualByComparingTo("500.00");
+        assertThat(stillDelivered.getStoreCreditAmount()).isEqualByComparingTo("530.00");
+        awaitNotifications(NotificationType.RETURN_REFUNDED);
+    }
+
+    @Test
     @DisplayName("#REFUSE in the comment: the simulated inspection refuses it, nothing refunded nor restocked")
     void refuseMarkerIsRefusedWithoutRefund() throws Exception {
         final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
@@ -716,6 +776,38 @@ class ReturnFlowIT {
         });
         assertStepCompleted(run(deliverStep));
         reset(stripeProcessor);
+        return seeded;
+    }
+
+    /**
+     * {@link #seedPaidDeliveredOrder} without discount, {@code storeCredit} of its 1030 paid by store
+     * credit (a spent lot and its USE row, as at checkout), the rest by card (no card payment when 0).
+     */
+    private OrderEntity seedPaidDeliveredOrderWithStoreCredit(final BigDecimal storeCredit) throws Exception {
+        final OrderEntity seeded = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        final BigDecimal card = new BigDecimal("1030.00").subtract(storeCredit);
+        transactionTemplate.executeWithoutResult(tx -> {
+            final OrderEntity order = orderRepository.findByUuid(seeded.getUuid()).orElseThrow();
+            order.setStoreCreditAmount(storeCredit);
+            orderRepository.save(order);
+            paymentAttemptRepository.findAll().stream()
+                    .filter(payment -> payment.getOrderEntity() != null && payment.getOrderEntity().getId().equals(order.getId()))
+                    .forEach(payment -> {
+                        if (card.signum() == 0) {
+                            paymentAttemptRepository.delete(payment);
+                        } else {
+                            payment.setAmount(new Money(card, CurrencyCode.EUR));
+                            paymentAttemptRepository.save(payment);
+                        }
+                    });
+            final UserEntity owner = userRepository.findById(user.getId()).orElseThrow();
+            final StoreCreditTransactionEntity lot = storeCreditTransactionRepository.save(StoreCreditTransactionEntity.builder()
+                    .user(owner).type(StoreCreditTransactionType.CREDIT).amount(storeCredit).remainingAmount(BigDecimal.ZERO)
+                    .expiresAt(LocalDateTime.now().plusMonths(6)).occurredAt(LocalDateTime.now().minusDays(10)).build());
+            storeCreditTransactionRepository.save(StoreCreditTransactionEntity.builder()
+                    .user(owner).type(StoreCreditTransactionType.USE).amount(storeCredit.negate()).order(order).lotId(lot.getId())
+                    .occurredAt(LocalDateTime.now().minusDays(5)).build());
+        });
         return seeded;
     }
 

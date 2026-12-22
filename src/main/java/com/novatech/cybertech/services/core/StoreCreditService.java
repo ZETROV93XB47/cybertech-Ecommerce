@@ -22,8 +22,9 @@ public interface StoreCreditService {
 
     /**
      * Credits the refund of an accepted {@code STORE_CREDIT} return to its customer, inside the
-     * settlement transaction ({@code MANDATORY}). Idempotent: a return already credited returns
-     * its lot. Nothing is written for a zero refund.
+     * settlement transaction ({@code MANDATORY}), minus the part already given back to the
+     * order's own store credit ({@code storeCreditRestoredAmount}, lot C2b). Idempotent: a return
+     * already credited returns its lot. Nothing is written for a zero amount.
      *
      * @return the CREDIT lot, empty for a zero refund
      */

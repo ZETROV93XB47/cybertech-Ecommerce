@@ -104,8 +104,8 @@ public class ReturnRefundTransactionalDelegateImp implements ReturnRefundTransac
         returnRequest.setRefundRequestedAt(LocalDateTime.now());
         returnRequest.setRefundLastError(null);
         returnRequestRepository.save(returnRequest);
-        log.info("Return {}: refund of {} requested ({} payment refund(s))", returnUuid, returnRequest.getRefundAmount(), refunds.size());
-        if (returnRequest.getRefundAmount() == null || returnRequest.getRefundAmount().signum() == 0) {
+        log.info("Return {}: card refund of {} requested ({} payment refund(s))", returnUuid, ReturnRefundUtils.cardPartOf(returnRequest), refunds.size());
+        if (ReturnRefundUtils.cardPartOf(returnRequest).signum() == 0) {
             // Nothing was sent to Stripe, so no charge.refunded will ever confirm it.
             confirm(order, ReturnRefundTransactionalDelegateImp::isSucceededRefund);
         }
