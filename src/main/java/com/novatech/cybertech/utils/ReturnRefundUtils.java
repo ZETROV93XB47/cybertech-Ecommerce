@@ -2,6 +2,7 @@ package com.novatech.cybertech.utils;
 
 import java.time.LocalDateTime;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
+import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.enums.RefundMethod;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
@@ -99,6 +100,17 @@ public final class ReturnRefundUtils {
         returnRequest.setRefundedAt(now);
         order.setReturnedAmount((order.getReturnedAmount() != null ? order.getReturnedAmount() : BigDecimal.ZERO)
                 .add(returnRequest.getRefundAmount() != null ? returnRequest.getRefundAmount() : BigDecimal.ZERO));
+    }
+
+    /**
+     * {@link #markRefunded}, then the order becomes {@code RETURNED} when the return is total
+     * (a partial one leaves it {@code DELIVERED}). The caller saves the order.
+     */
+    public static void markRefundedClosingTotal(final OrderEntity order, final ReturnRequestEntity returnRequest, final LocalDateTime now) {
+        markRefunded(order, returnRequest, now);
+        if (returnRequest.isTotalReturn()) {
+            order.setStatus(OrderStatus.RETURNED);
+        }
     }
 
     private static List<PaymentEntity> attemptsOf(final OrderEntity order) {

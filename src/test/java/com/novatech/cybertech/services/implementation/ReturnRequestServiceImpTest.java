@@ -392,6 +392,22 @@ class ReturnRequestServiceImpTest {
                     .isInstanceOf(ReturnRequestNotFoundException.class)
                     .hasMessageContaining(uuid.toString());
         }
+
+        @Test
+        void getForAdmin_anyReturn() {
+            final ReturnRequestEntity any = aReturn(ReturnStatus.ACCEPTED);
+            when(returnRequestRepository.findByUuid(any.getUuid())).thenReturn(Optional.of(any));
+
+            assertThat(service.getForAdmin(any.getUuid()).getUuid()).isEqualTo(any.getUuid());
+        }
+
+        @Test
+        void getForAdmin_unknown_returnRequestNotFound() {
+            final UUID uuid = UUID.randomUUID();
+            when(returnRequestRepository.findByUuid(uuid)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.getForAdmin(uuid)).isInstanceOf(ReturnRequestNotFoundException.class);
+        }
     }
 
     @Nested

@@ -106,6 +106,23 @@ public interface ReturnRequestRepository extends CrudBaseRepository<ReturnReques
     List<UUID> findUnrequestedRefundUuids(@Param("acceptedBefore") LocalDateTime acceptedBefore, @Param("maxAttempts") int maxAttempts);
 
     /**
+     * {@code ACCEPTED} returns whose refund Stripe has not accepted yet after at least one failed
+     * request, abandoned by the retry job or not (admin follow-up, returns 3/3).
+     */
+    @Query(value = """
+            SELECT r FROM ReturnRequestEntity r
+            WHERE  r.status = com.novatech.cybertech.entities.enums.ReturnStatus.ACCEPTED
+            AND    r.refundRequestedAt IS NULL
+            AND    r.refundAttempts > 0
+            """, countQuery = """
+            SELECT COUNT(r) FROM ReturnRequestEntity r
+            WHERE  r.status = com.novatech.cybertech.entities.enums.ReturnStatus.ACCEPTED
+            AND    r.refundRequestedAt IS NULL
+            AND    r.refundAttempts > 0
+            """)
+    Page<ReturnRequestEntity> findRefundFailures(Pageable pageable);
+
+    /**
      * Orders of the {@code ACCEPTED} returns whose refund Stripe accepted at or before
      * {@code requestedBefore} but whose {@code charge.refunded} never confirmed it ({@code RetryReturnRefundsTasklet}).
      */

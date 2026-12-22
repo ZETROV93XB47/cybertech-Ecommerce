@@ -1,6 +1,5 @@
 package com.novatech.cybertech.services.implementation;
 
-import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
 import com.novatech.cybertech.services.core.StoreCreditService;
 import com.novatech.cybertech.dto.data.ReturnRefund;
@@ -193,9 +192,8 @@ public class ReturnSettlementTransactionalDelegateImp implements ReturnSettlemen
 
     /** Refunded at {@code now}, order RETURNED on a total return. */
     private void closeRefunded(final OrderEntity order, final ReturnRequestEntity returnRequest, final LocalDateTime now) {
-        ReturnRefundUtils.markRefunded(order, returnRequest, now);
+        ReturnRefundUtils.markRefundedClosingTotal(order, returnRequest, now);
         if (returnRequest.isTotalReturn()) {
-            order.setStatus(OrderStatus.RETURNED);
             log.info("Order {} marked as RETURNED", order.getUuid());
         }
         orderRepository.save(order);

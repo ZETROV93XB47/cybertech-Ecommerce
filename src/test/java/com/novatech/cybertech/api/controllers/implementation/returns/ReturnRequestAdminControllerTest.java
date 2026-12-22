@@ -1,5 +1,8 @@
 package com.novatech.cybertech.api.controllers.implementation.returns;
 
+import com.novatech.cybertech.dto.request.returns.ReturnManualRefundRequestDto;
+import com.novatech.cybertech.dto.response.returns.ReturnRefundFailureResponseDto;
+import com.novatech.cybertech.services.core.ReturnRefundAdminService;
 import com.novatech.cybertech.api.controllers.TestSecurityConfig;
 import com.novatech.cybertech.api.controllers.implementation.ReturnRequestAdminController;
 import com.novatech.cybertech.api.error.ErrorManagementController;
@@ -57,6 +60,9 @@ class ReturnRequestAdminControllerTest {
     private static final String APPROVE_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/approve";
     private static final String REJECT_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/reject";
     private static final String INSPECT_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/inspect";
+    private static final String REFUND_FAILURES_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/refund-failures";
+    private static final String RETRY_REFUND_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/retry-refund";
+    private static final String REFUNDED_MANUALLY_ENDPOINT = ADMIN_RETURNS_ENDPOINT + "/{uuid}/refunded-manually";
     private static final String SCRATCHED = "Scratched screen";
     private static final String ADMIN_KEYCLOAK_ID = "kc-admin";
     private static final String USER_KEYCLOAK_ID = "kc-user";
@@ -68,6 +74,9 @@ class ReturnRequestAdminControllerTest {
 
     @MockitoBean
     ReturnRequestService returnRequestService;
+
+    @MockitoBean
+    ReturnRefundAdminService returnRefundAdminService;
 
     @Test
     @SuppressWarnings("unchecked")
@@ -344,5 +353,81 @@ class ReturnRequestAdminControllerTest {
                 new BigDecimal("86.50"), new BigDecimal("519.00"))));
         response.getItems().forEach(item -> item.setRestocked(true));
         return response;
+    }
+
+    // ---- Returns 3/3: follow-up of the failed refunds ----
+
+    @Test
+    void refundFailures_asAdmin_oldestAcceptanceFirstByDefault() throws Exception {
+        final ReturnRefundFailureResponseDto failure = ReturnRefundFailureResponseDto.builder().returnUuid(RETURN_UUID)
+                .refundAmount(new BigDecimal("500.00")).outstandingCardRefund(new BigDecimal("500.00"))
+                .refundAttempts(5).maxAttempts(5).abandoned(true).refundLastError("Stripe unavailable").build();
+        when(returnRefundAdminService.findRefundFailures(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(failure)));
+
+        mockMvc.perform(get(REFUND_FAILURES_ENDPOINT).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].returnUuid").value(RETURN_UUID.toString()))
+                .andExpect(jsonPath("$.content[0].abandoned").value(true))
+                .andExpect(jsonPath("$.content[0].refundLastError").value("Stripe unavailable"));
+
+        final ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(returnRefundAdminService).findRefundFailures(pageable.capture());
+        assertThat(pageable.getValue().getSort().getOrderFor("acceptedAt").getDirection()).isEqualTo(Sort.Direction.ASC);
+    }
+
+    @Test
+    void refundFailures_asUser_returns403() throws Exception {
+        mockMvc.perform(get(REFUND_FAILURES_ENDPOINT).with(jwtUser(USER_KEYCLOAK_ID)).accept(APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(returnRefundAdminService);
+    }
+
+    @Test
+    void retryRefund_asAdmin_returns200WithTheReturn() throws Exception {
+        final ReturnRequestResponseDto response = ReturnRequestControllerTest.aResponse();
+        when(returnRefundAdminService.retryRefund(RETURN_UUID)).thenReturn(response);
+
+        mockMvc.perform(post(RETRY_REFUND_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf()).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(content().json(asJsonString(response), STRICT));
+    }
+
+    @Test
+    void retryRefund_nothingToRetry_returns409() throws Exception {
+        when(returnRefundAdminService.retryRefund(RETURN_UUID)).thenThrow(new InvalidReturnStatusTransitionException("refunded"));
+
+        mockMvc.perform(post(RETRY_REFUND_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf()).accept(APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_RETURN_STATUS_TRANSITION"));
+    }
+
+    @Test
+    void refundedManually_asAdmin_forwardsTheNote() throws Exception {
+        final ReturnRequestResponseDto response = ReturnRequestControllerTest.aResponse();
+        when(returnRefundAdminService.markRefundedManually(RETURN_UUID, "Bank transfer VIR-123")).thenReturn(response);
+
+        mockMvc.perform(post(REFUNDED_MANUALLY_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnManualRefundRequestDto.builder().note("Bank transfer VIR-123").build())))
+                .andExpect(status().isOk())
+                .andExpect(content().json(asJsonString(response), STRICT));
+    }
+
+    @Test
+    void refundedManually_blankNote_returns400() throws Exception {
+        mockMvc.perform(post(REFUNDED_MANUALLY_ENDPOINT, RETURN_UUID).with(jwtAdmin(ADMIN_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnManualRefundRequestDto.builder().note(" ").build())))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(returnRefundAdminService);
+    }
+
+    @Test
+    void refundedManually_asUser_returns403() throws Exception {
+        mockMvc.perform(post(REFUNDED_MANUALLY_ENDPOINT, RETURN_UUID).with(jwtUser(USER_KEYCLOAK_ID)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON)
+                        .content(asJsonString(ReturnManualRefundRequestDto.builder().note("note").build())))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(returnRefundAdminService);
     }
 }

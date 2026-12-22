@@ -20,6 +20,7 @@ public interface ReturnRequestMapper {
     @Mapping(target = "trackingNumber", source = "returnTrackingNumber")
     @Mapping(target = "refundMethod", expression = "java(com.novatech.cybertech.utils.ReturnRefundUtils.refundMethodOf(entity))")
     @Mapping(target = "vatBreakdown", expression = "java(mapVatBreakdown(entity.getVatBreakdown()))")
+    @Mapping(target = "refundedManually", expression = "java(entity.getManualRefundNote() != null)")
     ReturnRequestResponseDto toResponseDto(ReturnRequestEntity entity);
 
     @Mapping(target = "orderItemUuid", source = "orderItem.uuid")

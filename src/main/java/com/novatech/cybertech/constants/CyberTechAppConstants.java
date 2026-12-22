@@ -126,6 +126,8 @@ public class CyberTechAppConstants {
     public static final int DEFAULT_PAGE_SIZE_STORE_CREDIT_HISTORY = 20;
     public static final int DEFAULT_PAGE_SIZE_RETURNS = 20;
     public static final String RETURNS_DEFAULT_SORT_FIELD = "requestedAt";
+    /** Default sort of the admin list of failed return refunds: oldest acceptance first. */
+    public static final String RETURN_REFUND_FAILURES_SORT_FIELD = "acceptedAt";
     public static final int DEFAULT_PAGE_SIZE_INVOICES = 20;
     public static final String INVOICES_DEFAULT_SORT_FIELD = "issuedAt";
     /** Idempotency key (refund row and Stripe) of the refund of a return: this prefix + the return uuid (ReturnRefundUtils). */

@@ -1,5 +1,13 @@
 # Plan
 
+- [x] **Session du 2026-12-22 (fin) — Retours 3/3 : suivi admin des remboursements en échec + prompt front** (estimé ~1 h 30). `mvnw test` 3 398 / 0 échec / 17 ignorés ; `ReturnFlowIT` 15/15.
+  - [x] `returnRequestTable.manualRefundNote`, `ReturnRequestResponseDto.refundedManually` ; `ReturnRequestRepository.findRefundFailures` ; `ReturnRefundUtils.markRefundedClosingTotal` (commun règlement / webhook / manuel).
+  - [x] `ReturnRefundTransactionalDelegate` : `resetAttemptsWithinTransaction`, `markRefundedManuallyWithinTransaction` (commande puis retour verrouillés) ; tests.
+  - [x] `ReturnRefundAdminService` (liste, relance, règlement manuel), `ReturnRequestService.getForAdmin` ; tests.
+  - [x] `ReturnRequestAdminController` + ApiSpec : `GET /refund-failures`, `POST /{uuid}/retry-refund`, `POST /{uuid}/refunded-manually` ; tests `@WebMvcTest`.
+  - [x] IT `ReturnFlowIT.abandonedRefundIsFollowedUpByAnAdmin` (a trouvé une `LazyInitializationException` à la relecture, corrigée).
+  - [x] Prompt front `docs/front/prompt-retours-bon-achat-factures.md`, `docs/returns.md`, Postman (3 requêtes), schéma, `progress.md`, commit.
+
 - [x] **Session du 2026-12-22 (suite) — TVA 2/2, lot C2b : retour d'une commande payée en partie par bon d'achat** (estimé ~1 h 30). `mvnw test` 3 375 / 0 échec / 17 ignorés ; `ReturnFlowIT` 14/14, `OrderFlowIT` 21/21, `InvoiceFlowIT` 3/3.
   - [x] `returnRequestTable.storeCreditRestoredAmount` (entité, DTO, schéma) ; `ReturnRefundUtils.cardPartOf` / `storeCreditRestoredOf`, `outstandingRefund` sur la part carte ; tests.
   - [x] Règlement : plafond = reste payé carte + bon, part carte d'abord, reste rendu au bon (`restoreForOrder`) à l'acceptation ; part carte nulle → `REFUNDED` aussitôt ; retour en bon : seule la part carte devient un nouveau lot ; tests.

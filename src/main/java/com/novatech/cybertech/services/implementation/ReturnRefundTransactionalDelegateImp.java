@@ -3,11 +3,12 @@ package com.novatech.cybertech.services.implementation;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
-import com.novatech.cybertech.entities.enums.OrderStatus;
 import com.novatech.cybertech.entities.enums.PaymentAttemptStatus;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
 import com.novatech.cybertech.entities.valueObjects.Money;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException;
+import com.novatech.cybertech.exceptions.ReturnRequestNotFoundException;
 import com.novatech.cybertech.repositories.OrderRepository;
 import com.novatech.cybertech.repositories.ReturnRequestRepository;
 import com.novatech.cybertech.services.core.PaymentService;
@@ -42,6 +43,8 @@ public class ReturnRefundTransactionalDelegateImp implements ReturnRefundTransac
     private static final int MAX_ERROR_LENGTH = 1000;
     private static final String REJECTED_ERROR = "Refund rejected by the payment processor: ";
     private static final String NOT_REFUNDABLE_ERROR = "Not enough left to refund on the order's payments, missing ";
+    private static final String RETURN_PREFIX = "Return request ";
+    private static final String NOT_PENDING_REFUND = ": only an ACCEPTED card return whose refund Stripe has not accepted yet can be ";
 
     private final ReturnRequestRepository returnRequestRepository;
     private final OrderRepository orderRepository;
@@ -114,6 +117,47 @@ public class ReturnRefundTransactionalDelegateImp implements ReturnRefundTransac
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void resetAttemptsWithinTransaction(final UUID returnUuid) {
+        final ReturnRequestEntity returnRequest = returnRequestRepository.lockByUuid(returnUuid).orElseThrow(() -> notFound(returnUuid));
+        requirePendingCardRefund(returnRequest, "retried");
+        log.info("Return {}: refund retried by an admin after {} failed attempt(s)", returnUuid, returnRequest.getRefundAttempts());
+        returnRequest.setRefundAttempts(0);
+        returnRequestRepository.save(returnRequest);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markRefundedManuallyWithinTransaction(final UUID returnUuid, final String note) {
+        final UUID orderUuid = returnRequestRepository.findOrderUuidByUuid(returnUuid).orElseThrow(() -> notFound(returnUuid));
+        final OrderEntity order = orderRepository.lockByUuid(orderUuid).orElseThrow(() -> notFound(returnUuid));
+        final ReturnRequestEntity returnRequest = returnRequestRepository.lockByUuid(returnUuid).orElseThrow(() -> notFound(returnUuid));
+        requirePendingCardRefund(returnRequest, "settled by hand");
+        returnRequest.setManualRefundNote(note.strip());
+        returnRequest.setRefundLastError(null);
+        ReturnRefundUtils.markRefundedClosingTotal(order, returnRequest, LocalDateTime.now());
+        returnRequestRepository.save(returnRequest);
+        orderRepository.save(order);
+        log.warn("Return {} of order {} settled by hand by an admin ({} outstanding on the card): {}", returnUuid, order.getUuid(),
+                ReturnRefundUtils.outstandingRefund(order, returnRequest), returnRequest.getManualRefundNote());
+        eventPublisher.publishEvent(new ReturnRefundedEvent(ReturnEventUtils.toEventDto(returnRequest)));
+    }
+
+    /** An ACCEPTED card return whose refund Stripe has not accepted yet; 409 otherwise. */
+    private static void requirePendingCardRefund(final ReturnRequestEntity returnRequest, final String action) {
+        if (returnRequest.getStatus() != ReturnStatus.ACCEPTED || returnRequest.getRefundRequestedAt() != null
+                || ReturnRefundUtils.isStoreCredit(returnRequest)) {
+            throw new InvalidReturnStatusTransitionException(RETURN_PREFIX + returnRequest.getUuid() + " is " + returnRequest.getStatus()
+                    + (returnRequest.getRefundRequestedAt() != null ? " with its refund accepted by Stripe" : "")
+                    + NOT_PENDING_REFUND + action);
+        }
+    }
+
+    private static ReturnRequestNotFoundException notFound(final UUID returnUuid) {
+        return new ReturnRequestNotFoundException(RETURN_PREFIX + returnUuid + " not found");
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailureWithinTransaction(final UUID returnUuid, final String error) {
         returnRequestRepository.lockByUuid(returnUuid).ifPresent(returnRequest -> {
             countFailure(returnRequest, error);
@@ -150,14 +194,13 @@ public class ReturnRefundTransactionalDelegateImp implements ReturnRefundTransac
         }
         final LocalDateTime now = LocalDateTime.now();
         confirmed.forEach(returnRequest -> {
-            ReturnRefundUtils.markRefunded(order, returnRequest, now);
+            ReturnRefundUtils.markRefundedClosingTotal(order, returnRequest, now);
             eventPublisher.publishEvent(new ReturnRefundedEvent(ReturnEventUtils.toEventDto(returnRequest)));
             log.info("Return {} of order {} refunded ({})", returnRequest.getUuid(), order.getUuid(), returnRequest.getRefundAmount());
         });
         returnRequestRepository.saveAll(confirmed);
-        // A total return closes the order; a partial one leaves it DELIVERED.
+        // A total return closes the order (markRefundedClosingTotal); a partial one leaves it DELIVERED.
         if (confirmed.stream().anyMatch(ReturnRequestEntity::isTotalReturn)) {
-            order.setStatus(OrderStatus.RETURNED);
             log.info("Order {} marked as RETURNED", order.getUuid());
         }
         orderRepository.save(order);

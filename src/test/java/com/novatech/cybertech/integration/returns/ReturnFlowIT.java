@@ -156,6 +156,9 @@ class ReturnFlowIT {
     private static final String RETRY_REFUNDS_STEP = "RetryReturnRefundsTasklet";
     private static final String DISCOUNT_KEY = "IT-RETURNS";
     private static final String STRIPE_PAYMENT_ID = "pi_it_returns";
+    private static final String REFUND_FAILURES = ADMIN_RETURNS + "/refund-failures";
+    private static final String RETRY_REFUND = ADMIN_RETURNS + "/{uuid}/retry-refund";
+    private static final String REFUNDED_MANUALLY = ADMIN_RETURNS + "/{uuid}/refunded-manually";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JobRepository jobRepository;
@@ -694,6 +697,53 @@ class ReturnFlowIT {
 
         confirmRefundWebhook(order);
         assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+    }
+
+    @Test
+    @DisplayName("returns 3/3: refund abandoned after the max attempts -> listed for the admin -> retried by hand, then settled by hand")
+    void abandonedRefundIsFollowedUpByAnAdmin() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        when(stripeProcessor.refund(any(), any(), any(), any())).thenThrow(new PaymentProcessingException("Stripe unavailable"));
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, item(order, 0, 1))));
+        transitAndInspect(returnUuid);
+        // The retry job gave up (attempts at the maximum).
+        transactionTemplate.executeWithoutResult(tx -> {
+            final ReturnRequestEntity entity = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+            entity.setRefundAttempts(5);
+            returnRequestRepository.save(entity);
+        });
+
+        mockMvc.perform(get(REFUND_FAILURES).with(jwtAdmin(ADMIN_KC)).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].returnUuid").value(returnUuid.toString()))
+                .andExpect(jsonPath("$.content[0].customerEmail").value(user.getEmail()))
+                .andExpect(jsonPath("$.content[0].outstandingCardRefund").value(500.0))
+                .andExpect(jsonPath("$.content[0].abandoned").value(true))
+                .andExpect(jsonPath("$.content[0].refundLastError", org.hamcrest.Matchers.containsString("Stripe unavailable")));
+
+        // Retry by hand: Stripe still down, the failure is counted again on a fresh series.
+        mockMvc.perform(post(RETRY_REFUND, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf()).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(hasStatus(ReturnStatus.ACCEPTED));
+        assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getRefundAttempts()).isEqualTo(1);
+
+        // Settled outside Stripe: REFUNDED, refund e-mail, gone from the list.
+        mockMvc.perform(post(REFUNDED_MANUALLY, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON).content("{\"note\":\"Virement VIR-2026-001\"}"))
+                .andExpect(status().isOk())
+                .andExpect(hasStatus(ReturnStatus.REFUNDED))
+                .andExpect(jsonPath("$.refundedManually").value(true));
+        final ReturnRequestEntity refunded = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(refunded.getManualRefundNote()).isEqualTo("Virement VIR-2026-001");
+        assertThat(orderRepository.findByUuid(order.getUuid()).orElseThrow().getReturnedAmount()).isEqualByComparingTo("500.00");
+        mockMvc.perform(get(REFUND_FAILURES).with(jwtAdmin(ADMIN_KC)).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.content", hasSize(0)));
+        mockMvc.perform(post(REFUNDED_MANUALLY, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf())
+                        .contentType(APPLICATION_JSON).accept(APPLICATION_JSON).content("{\"note\":\"again\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath(ERROR_CODE).value("INVALID_RETURN_STATUS_TRANSITION"));
+        awaitNotifications(NotificationType.RETURN_REFUNDED);
     }
 
     private void stripeRefundsSucceed() {

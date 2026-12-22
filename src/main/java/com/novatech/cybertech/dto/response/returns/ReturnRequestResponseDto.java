@@ -66,6 +66,8 @@ public class ReturnRequestResponseDto {
     @Schema(description = "VAT of refundAmount per rate (frozen line rates, shipping at the main rate), highest rate first; null before ACCEPTED",
             nullable = true)
     private List<VatBreakdownDto> vatBreakdown;
+    @Schema(description = "The refund was settled by hand by an admin, outside Stripe, after the automatic retries gave up")
+    private boolean refundedManually;
     @Schema(description = "Stripe confirmed the refund", types = {"string", "null"})
     private LocalDateTime refundedAt;
     @Schema(description = "Credit note issued at the acceptance (GET /credit-notes/{uuid}/pdf); null before ACCEPTED", nullable = true)

@@ -80,6 +80,25 @@ class ReturnRefundUtilsTest {
     }
 
     @Test
+    void markRefundedClosingTotal_returnsTheOrderOnlyOnATotalReturn() {
+        final OrderEntity order = OrderEntityBuilder.aValidOrder();
+        order.setStatus(com.novatech.cybertech.entities.enums.OrderStatus.DELIVERED);
+        final ReturnRequestEntity partial = ReturnRequestEntity.builder().uuid(RETURN_UUID).refundAmount(new BigDecimal("20.00")).build();
+        final java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        ReturnRefundUtils.markRefundedClosingTotal(order, partial, now);
+
+        assertThat(partial.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(partial.getRefundedAt()).isEqualTo(now);
+        assertThat(order.getStatus()).isEqualTo(com.novatech.cybertech.entities.enums.OrderStatus.DELIVERED);
+        final ReturnRequestEntity total = ReturnRequestEntity.builder().uuid(UUID.randomUUID()).refundAmount(new BigDecimal("30.00"))
+                .totalReturn(true).build();
+        ReturnRefundUtils.markRefundedClosingTotal(order, total, now);
+        assertThat(order.getStatus()).isEqualTo(com.novatech.cybertech.entities.enums.OrderStatus.RETURNED);
+        assertThat(order.getReturnedAmount()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
     void event_carriesThePartGivenBackToTheStoreCredit_onlyWhenPositive() {
         final ReturnRequestEntity returnRequest = ReturnRequestEntity.builder().uuid(RETURN_UUID).refundAmount(new BigDecimal("500.00"))
                 .storeCreditRestoredAmount(new BigDecimal("270.00")).build();

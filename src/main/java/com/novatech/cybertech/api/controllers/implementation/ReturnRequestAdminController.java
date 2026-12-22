@@ -2,6 +2,9 @@ package com.novatech.cybertech.api.controllers.implementation;
 
 import com.novatech.cybertech.api.controllers.spec.ReturnRequestAdminControllerApiSpec;
 import com.novatech.cybertech.dto.request.returns.ReturnInspectionRequestDto;
+import com.novatech.cybertech.dto.request.returns.ReturnManualRefundRequestDto;
+import com.novatech.cybertech.dto.response.returns.ReturnRefundFailureResponseDto;
+import com.novatech.cybertech.services.core.ReturnRefundAdminService;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
 import com.novatech.cybertech.dto.response.returns.ReturnRequestResponseDto;
 import com.novatech.cybertech.entities.enums.ReturnStatus;
@@ -28,6 +31,7 @@ import java.util.UUID;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.APP_API_VERSION;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.DEFAULT_PAGE_SIZE_ADMIN;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURNS_DEFAULT_SORT_FIELD;
+import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURN_REFUND_FAILURES_SORT_FIELD;
 import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURN_REQUEST_ADMIN_CONTROLLER_BASE_PATH;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -39,6 +43,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 public class ReturnRequestAdminController implements ReturnRequestAdminControllerApiSpec {
 
     private final ReturnRequestService returnRequestService;
+    private final ReturnRefundAdminService returnRefundAdminService;
 
     @Override
     @GetMapping(produces = APPLICATION_JSON_VALUE)
@@ -66,5 +71,25 @@ public class ReturnRequestAdminController implements ReturnRequestAdminControlle
     public ResponseEntity<ReturnRequestResponseDto> inspect(@PathVariable("uuid") final UUID uuid,
                                                             @Valid @RequestBody final ReturnInspectionRequestDto request) {
         return ResponseEntity.ok(returnRequestService.inspect(uuid, request.getDecision(), request.getRefusalReason()));
+    }
+
+    @Override
+    @GetMapping(value = "/refund-failures", produces = APPLICATION_JSON_VALUE)
+    public ResponseEntity<Page<ReturnRefundFailureResponseDto>> getRefundFailures(
+            @PageableDefault(size = DEFAULT_PAGE_SIZE_ADMIN, sort = RETURN_REFUND_FAILURES_SORT_FIELD, direction = Sort.Direction.ASC) final Pageable pageable) {
+        return ResponseEntity.ok(returnRefundAdminService.findRefundFailures(pageable));
+    }
+
+    @Override
+    @PostMapping(value = "/{uuid}/retry-refund", produces = APPLICATION_JSON_VALUE)
+    public ResponseEntity<ReturnRequestResponseDto> retryRefund(@PathVariable("uuid") final UUID uuid) {
+        return ResponseEntity.ok(returnRefundAdminService.retryRefund(uuid));
+    }
+
+    @Override
+    @PostMapping(value = "/{uuid}/refunded-manually", consumes = APPLICATION_JSON_VALUE, produces = APPLICATION_JSON_VALUE)
+    public ResponseEntity<ReturnRequestResponseDto> markRefundedManually(@PathVariable("uuid") final UUID uuid,
+                                                                         @Valid @RequestBody final ReturnManualRefundRequestDto request) {
+        return ResponseEntity.ok(returnRefundAdminService.markRefundedManually(uuid, request.getNote()));
     }
 }

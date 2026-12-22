@@ -24,6 +24,29 @@ public interface ReturnRefundTransactionalDelegate {
      */
     boolean requestWithinTransaction(UUID returnUuid);
 
+    /**
+     * Admin retry (returns 3/3): gives a refund the retries gave up on (or still retrying) a new
+     * series of attempts ({@code refundAttempts = 0}, last error kept until the next request).
+     *
+     * @throws com.novatech.cybertech.exceptions.ReturnRequestNotFoundException         unknown return
+     * @throws com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException not an {@code ACCEPTED}
+     *                                                                                  card return whose refund is still to request
+     */
+    void resetAttemptsWithinTransaction(UUID returnUuid);
+
+    /**
+     * Admin settlement outside Stripe (returns 3/3): an {@code ACCEPTED} card return whose refund
+     * Stripe never accepted becomes {@code REFUNDED} with {@code note} ({@code manualRefundNote}),
+     * order {@code returnedAmount} increased, order {@code RETURNED} on a total return,
+     * {@code ReturnRefundedEvent}. Order locked first, then the return (same order as the
+     * settlement and the webhook), so a concurrent Stripe confirmation cannot settle it twice.
+     *
+     * @throws com.novatech.cybertech.exceptions.ReturnRequestNotFoundException         unknown return
+     * @throws com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException not {@code ACCEPTED}, or
+     *                                                                                  Stripe already accepted the refund (wait for it)
+     */
+    void markRefundedManuallyWithinTransaction(UUID returnUuid, String note);
+
     /** Counts a failed refund request on the return ({@code refundAttempts + 1}, {@code refundLastError}); ERROR log at the last attempt. */
     void recordFailureWithinTransaction(UUID returnUuid, String error);
 

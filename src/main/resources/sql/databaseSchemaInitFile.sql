@@ -848,3 +848,9 @@ ALTER TABLE invoiceTable
 -- ============================================================================================
 ALTER TABLE returnRequestTable
     ADD COLUMN storeCreditRestoredAmount DECIMAL(19, 2) NULL; -- part du remboursement rendue au bon d'achat de la commande (null = 0)
+
+-- ============================================================================================
+-- Retours 3/3 : suivi admin des remboursements abandonnés (docs/returns.md)
+-- ============================================================================================
+ALTER TABLE returnRequestTable
+    ADD COLUMN manualRefundNote VARCHAR(500) NULL; -- remboursement réglé à la main par un admin (hors Stripe) : comment

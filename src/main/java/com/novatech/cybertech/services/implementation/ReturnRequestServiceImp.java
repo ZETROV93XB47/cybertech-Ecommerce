@@ -161,6 +161,14 @@ public class ReturnRequestServiceImp implements ReturnRequestService {
 
     @Override
     @Transactional(readOnly = true)
+    public ReturnRequestResponseDto getForAdmin(final UUID returnUuid) {
+        return returnRequestRepository.findByUuid(returnUuid)
+                .map(returnRequestMapper::toResponseDto)
+                .orElseThrow(() -> notFound(returnUuid));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<ReturnRequestResponseDto> findAll(final Set<ReturnStatus> statuses, final Pageable pageable) {
         final Set<ReturnStatus> filter = statuses == null || statuses.isEmpty() ? null : statuses;
         return returnRequestRepository.findAllByOptionalStatuses(filter, pageable).map(returnRequestMapper::toResponseDto);

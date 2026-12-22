@@ -1,5 +1,9 @@
 package com.novatech.cybertech.services.implementation;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.novatech.cybertech.entities.enums.RefundMethod;
+import com.novatech.cybertech.exceptions.ReturnRequestNotFoundException;
+import com.novatech.cybertech.exceptions.InvalidReturnStatusTransitionException;
 import com.novatech.cybertech.entities.OrderEntity;
 import com.novatech.cybertech.entities.PaymentEntity;
 import com.novatech.cybertech.entities.ReturnRequestEntity;
@@ -225,6 +229,94 @@ class ReturnRefundTransactionalDelegateImpTest {
             assertThat(returnRequest.getRefundAttempts()).isEqualTo(MAX_ATTEMPTS);
             assertThat(returnRequest.getRefundLastError()).hasSize(1000);
             verify(returnRequestRepository).save(returnRequest);
+        }
+    }
+
+    @Nested
+    class AdminFollowUp {
+
+        @BeforeEach
+        void abandoned() {
+            returnRequest.setRefundAttempts(MAX_ATTEMPTS);
+            returnRequest.setRefundLastError("Refund rejected by the payment processor: FAILED");
+            when(returnRequestRepository.findOrderUuidByUuid(returnRequest.getUuid())).thenReturn(Optional.of(order.getUuid()));
+        }
+
+        @Test
+        void retry_resetsTheAttempts() {
+            delegate.resetAttemptsWithinTransaction(returnRequest.getUuid());
+
+            assertThat(returnRequest.getRefundAttempts()).isZero();
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+            verify(returnRequestRepository).save(returnRequest);
+        }
+
+        @Test
+        void retry_refundAlreadyAcceptedByStripe_conflict() {
+            returnRequest.setRefundRequestedAt(LocalDateTime.now());
+
+            assertThatThrownBy(() -> delegate.resetAttemptsWithinTransaction(returnRequest.getUuid()))
+                    .isInstanceOf(InvalidReturnStatusTransitionException.class)
+                    .hasMessageContaining("accepted by Stripe");
+            assertThat(returnRequest.getRefundAttempts()).isEqualTo(MAX_ATTEMPTS);
+        }
+
+        @Test
+        void retry_storeCreditReturn_conflict() {
+            returnRequest.setRefundMethod(RefundMethod.STORE_CREDIT);
+
+            assertThatThrownBy(() -> delegate.resetAttemptsWithinTransaction(returnRequest.getUuid()))
+                    .isInstanceOf(InvalidReturnStatusTransitionException.class);
+        }
+
+        @Test
+        void retry_unknownReturn_notFound() {
+            final UUID unknown = UUID.randomUUID();
+
+            assertThatThrownBy(() -> delegate.resetAttemptsWithinTransaction(unknown)).isInstanceOf(ReturnRequestNotFoundException.class);
+        }
+
+        @Test
+        void manual_partialReturn_isRefundedWithTheNote_orderStaysDelivered() {
+            delegate.markRefundedManuallyWithinTransaction(returnRequest.getUuid(), "  Bank transfer VIR-123  ");
+
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+            assertThat(returnRequest.getRefundedAt()).isNotNull();
+            assertThat(returnRequest.getManualRefundNote()).isEqualTo("Bank transfer VIR-123");
+            assertThat(returnRequest.getRefundLastError()).isNull();
+            assertThat(order.getReturnedAmount()).isEqualByComparingTo("500.00");
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+            verify(orderRepository).lockByUuid(order.getUuid());
+            verify(returnRequestRepository).save(returnRequest);
+            verify(orderRepository).save(order);
+            verify(eventPublisher).publishEvent(any(ReturnRefundedEvent.class));
+            verifyNoInteractions(paymentService);
+        }
+
+        @Test
+        void manual_totalReturn_closesTheOrder() {
+            returnRequest.setTotalReturn(true);
+
+            delegate.markRefundedManuallyWithinTransaction(returnRequest.getUuid(), "Stripe dashboard");
+
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        }
+
+        @Test
+        void manual_notAccepted_conflict() {
+            returnRequest.setStatus(ReturnStatus.REFUNDED);
+
+            assertThatThrownBy(() -> delegate.markRefundedManuallyWithinTransaction(returnRequest.getUuid(), "note"))
+                    .isInstanceOf(InvalidReturnStatusTransitionException.class);
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        void manual_unknownReturn_notFound() {
+            final UUID unknown = UUID.randomUUID();
+
+            assertThatThrownBy(() -> delegate.markRefundedManuallyWithinTransaction(unknown, "note"))
+                    .isInstanceOf(ReturnRequestNotFoundException.class);
         }
     }
 

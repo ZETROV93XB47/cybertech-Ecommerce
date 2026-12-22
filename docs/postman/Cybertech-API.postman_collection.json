@@ -3151,6 +3151,147 @@
             }
           ],
           "response": []
+        },
+        {
+          "name": "Admin: failed refunds (paged)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/refund-failures",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                "refund-failures"
+              ]
+            },
+            "description": "ACCEPTED card returns whose Stripe refund failed at least once and is still not accepted, oldest acceptance first. `abandoned` = the retry job (RETURNS_UPDATE_JOB) gave up after `cybertech.returns.refund-max-attempts`: retry it or settle it by hand. Each line: `returnUuid`, `orderUuid`, `customerEmail`, `refundAmount`, `outstandingCardRefund`, `refundAttempts`, `maxAttempts`, `abandoned`, `refundLastError`, `acceptedAt`.\n\n- Role: ADMIN\n- Success: 200 with a page of `ReturnRefundFailureResponseDto`.\n- Errors: 401, 403."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"A page\", () => pm.expect(pm.response.json().content).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: retry a failed refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/retry-refund",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "retry-refund"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "description": "Resets `refundAttempts` to 0 and requests the Stripe refund again now, under the same idempotency keys (Stripe never refunds twice). Accepted: `refundRequestedAt` set, REFUNDED on `charge.refunded`. Failed again: the failure is recorded and the retry job takes it again.\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not an ACCEPTED card return, or Stripe already accepted its refund)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Admin: settle a refund by hand",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-VERSION",
+                "value": "{{api_version}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/services/admin/returns/:uuid/refunded-manually",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "services",
+                "admin",
+                "returns",
+                ":uuid",
+                "refunded-manually"
+              ],
+              "variable": [
+                {
+                  "key": "uuid",
+                  "value": "{{return_uuid}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Virement VIR-2026-001\"\n}"
+            },
+            "description": "For a refund Stripe never accepted, paid outside of it (bank transfer, Stripe dashboard): `note` says how (1 to 500 characters). The return becomes REFUNDED (`refundedManually` = true), the order RETURNED on a total return, the customer gets the refund e-mail. Nothing is sent to Stripe.\n\n- Role: ADMIN\n- Success: 200 with `ReturnRequestResponseDto`.\n- Errors: 400 INVALID_REQUEST (blank note), 404 RETURN_REQUEST_NOT_FOUND, 409 INVALID_RETURN_STATUS_TRANSITION (not an ACCEPTED card return, or Stripe already accepted its refund)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Refunded by hand\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(\"REFUNDED\"); pm.expect(b.refundedManually).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "response": []
         }
       ]
     },

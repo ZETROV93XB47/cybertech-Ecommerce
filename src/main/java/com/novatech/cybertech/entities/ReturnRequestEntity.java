@@ -149,6 +149,13 @@ public class ReturnRequestEntity extends BaseEntity<Long> {
     @Column(name = "refundLastError", length = 1000)
     private String refundLastError;
 
+    /**
+     * Set when an admin settled the refund outside Stripe after the retries gave up (returns 3/3,
+     * {@code POST /admin/returns/{uuid}/refunded-manually}): how it was refunded.
+     */
+    @Column(name = "manualRefundNote", length = 500)
+    private String manualRefundNote;
+
     /** Refund confirmed by Stripe ({@code charge.refunded}). */
     @Column(name = "refundedAt")
     private LocalDateTime refundedAt;

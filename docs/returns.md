@@ -2,7 +2,9 @@
 
 Session 1 sur 3 (2026-11-28) : demande de retour, décision admin, transit simulé, réception.
 Session 2 sur 3 (2026-11-30) : inspection (admin ou simulée), calcul et remboursement Stripe,
-remise en stock, fidélité, remise, statut `RETURNED`, notifications. Ce qui reste est listé à la fin.
+remise en stock, fidélité, remise, statut `RETURNED`, notifications.
+Session 3 sur 3 (2026-12-22) : suivi admin des remboursements en échec, prompt front
+(`docs/front/prompt-retours-bon-achat-factures.md`). Postman et bon d'achat faits entre-temps.
 
 ## Le circuit
 
@@ -182,6 +184,25 @@ que la part carte ; sans part carte, le retour passe `REFUNDED` aussitôt. Déta
   d'idempotence, un nouvel appel créerait un second remboursement. Un remboursement `PROCESSING`
   attend son webhook.
 
+### Suivi admin des remboursements en échec (session 3)
+
+- `GET /admin/returns/refund-failures` : retours `ACCEPTED` (remboursement carte) dont Stripe n'a
+  pas accepté le remboursement après au moins un échec, les plus anciennement acceptés d'abord.
+  Chaque ligne : `returnUuid`, `orderUuid`, `customerEmail`, `refundAmount`,
+  `outstandingCardRefund` (part carte restant à rembourser), `refundAttempts`, `maxAttempts`,
+  `abandoned` (le job a abandonné), `refundLastError`, `acceptedAt`.
+- `POST /admin/returns/{uuid}/retry-refund` : remet `refundAttempts` à 0 et redemande le
+  remboursement tout de suite, avec les mêmes clés d'idempotence (Stripe ne rembourse jamais deux
+  fois). Nouvel échec : compté comme d'habitude, le job reprend une nouvelle série.
+- `POST /admin/returns/{uuid}/refunded-manually` (`{"note": "..."}`, 1 à 500 caractères) : le
+  client a été remboursé hors Stripe (virement, tableau de bord Stripe). Le retour passe
+  `REFUNDED` (`manualRefundNote`, `refundedManually = true` dans la réponse), `returnedAmount`
+  augmenté, commande `RETURNED` sur retour total, e-mail `RETURN_REFUNDED`. Rien n'est envoyé à
+  Stripe. Commande verrouillée puis retour (même ordre que le règlement et le webhook).
+- 409 `INVALID_RETURN_STATUS_TRANSITION` pour les deux actions si le retour n'est pas `ACCEPTED`,
+  s'il est remboursé en bon d'achat, ou si Stripe a déjà accepté le remboursement (attendre sa
+  confirmation) ; 404 `RETURN_REQUEST_NOT_FOUND` s'il n'existe pas.
+
 ## Notifications
 
 Email ou SMS sur le canal du client, plus Web Push à chaque navigateur abonné, après le commit
@@ -287,9 +308,9 @@ cybertech.returns.refund-confirmation-delay=1h
   avoirs comptables dans `docs/superpowers/specs/2026-12-17-vat-invoices-credit-notes-design.md`
   (lot C) ; pas encore implémenté.
 - Collection Postman du circuit complet : **faite le 2026-12-17** (dossier `Returns`).
-- Prompt front.
-- Suivi admin des remboursements abandonnés (après `refund-max-attempts`) : aujourd'hui un log
-  ERROR seulement.
+- Prompt front : **fait le 2026-12-22** (`docs/front/prompt-retours-bon-achat-factures.md`).
+- Suivi admin des remboursements abandonnés : **fait le 2026-12-22** (voir « Suivi admin des
+  remboursements en échec »). Pas d'alerte active (e-mail admin) : la liste est à consulter.
 
 ## À faire côté front
 
@@ -303,4 +324,7 @@ cybertech.returns.refund-confirmation-delay=1h
 - Historique fidélité : afficher `description` des transactions `RETURN`.
 - Back-office : liste filtrable, boutons « Accepter » / « Refuser » (motif obligatoire) sur un
   retour `REQUESTED`, et « Inspection : valider / refuser (motif) » sur un retour `RECEIVED`.
+- Back-office : page « Remboursements en échec » (`GET /admin/returns/refund-failures`), boutons
+  « Relancer » et « Marquer remboursé à la main » (note obligatoire).
+- Détail complet : `docs/front/prompt-retours-bon-achat-factures.md`.
 - `npm run gen:api`.

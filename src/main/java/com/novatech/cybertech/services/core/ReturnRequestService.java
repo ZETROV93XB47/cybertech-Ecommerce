@@ -48,6 +48,13 @@ public interface ReturnRequestService {
      */
     ReturnRequestResponseDto getMine(String keycloakId, UUID returnUuid);
 
+    /**
+     * Any return, for the admins.
+     *
+     * @throws com.novatech.cybertech.exceptions.ReturnRequestNotFoundException unknown return
+     */
+    ReturnRequestResponseDto getForAdmin(UUID returnUuid);
+
     /** Admin listing, optionally restricted to {@code statuses} ({@code null} or empty = all). */
     Page<ReturnRequestResponseDto> findAll(Set<ReturnStatus> statuses, Pageable pageable);
 
