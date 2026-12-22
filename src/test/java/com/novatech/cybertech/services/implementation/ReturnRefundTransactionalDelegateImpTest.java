@@ -14,7 +14,10 @@ import com.novatech.cybertech.entities.enums.ReturnStatus;
 import com.novatech.cybertech.entities.enums.TransactionType;
 import com.novatech.cybertech.entities.valueObjects.CurrencyCode;
 import com.novatech.cybertech.entities.valueObjects.Money;
+import com.novatech.cybertech.events.AdminAlertEvent;
+import com.novatech.cybertech.events.ReturnRefundFailedEvent;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
+import com.novatech.cybertech.entities.enums.AdminAlertType;
 import com.novatech.cybertech.fixtures.builders.OrderEntityBuilder;
 import com.novatech.cybertech.fixtures.builders.PaymentEntityBuilder;
 import com.novatech.cybertech.repositories.OrderRepository;
@@ -32,6 +35,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -47,6 +51,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -230,6 +235,43 @@ class ReturnRefundTransactionalDelegateImpTest {
             assertThat(returnRequest.getRefundLastError()).hasSize(1000);
             verify(returnRequestRepository).save(returnRequest);
         }
+
+        @Test
+        void lastAttempt_alertsTheAdminsOnce() {
+            returnRequest.setRefundAttempts(MAX_ATTEMPTS - 1);
+
+            delegate.recordFailureWithinTransaction(returnRequest.getUuid(), "Stripe unavailable");
+
+            final ArgumentCaptor<AdminAlertEvent> alert = ArgumentCaptor.forClass(AdminAlertEvent.class);
+            verify(eventPublisher).publishEvent(alert.capture());
+            assertThat(alert.getValue().getAdminAlertDto().getType()).isEqualTo(AdminAlertType.RETURN_REFUND_ABANDONED);
+            assertThat(alert.getValue().getAdminAlertDto().getReturnUuid()).isEqualTo(returnRequest.getUuid());
+            assertThat(alert.getValue().getAdminAlertDto().getOrderUuid()).isEqualTo(order.getUuid());
+            assertThat(alert.getValue().getAdminAlertDto().getAmount()).isEqualByComparingTo("500.00");
+            assertThat(alert.getValue().getAdminAlertDto().getAttempts()).isEqualTo(MAX_ATTEMPTS);
+            assertThat(alert.getValue().getAdminAlertDto().getError()).isEqualTo("Stripe unavailable");
+        }
+
+        @Test
+        void attemptsBeforeTheLast_noAlert() {
+            returnRequest.setRefundAttempts(MAX_ATTEMPTS - 2);
+
+            delegate.recordFailureWithinTransaction(returnRequest.getUuid(), "Stripe unavailable");
+
+            verify(eventPublisher, never()).publishEvent(any(AdminAlertEvent.class));
+        }
+
+        @Test
+        void afterARefundFailedAtTheBank_newKeySeries() {
+            returnRequest.setRefundGeneration(2);
+            when(paymentService.refundWithIdempotencyKey(any(), any(), any(), anyString()))
+                    .thenAnswer(invocation -> refundRow(invocation.getArgument(3), invocation.getArgument(2), PaymentAttemptStatus.SUCCESS));
+
+            assertThat(delegate.requestWithinTransaction(returnRequest.getUuid())).isTrue();
+
+            verify(paymentService).refundWithIdempotencyKey(order, payment, new Money(new BigDecimal("500.00"), CurrencyCode.EUR),
+                    "return-" + returnRequest.getUuid() + "-r2");
+        }
     }
 
     @Nested
@@ -397,6 +439,96 @@ class ReturnRefundTransactionalDelegateImpTest {
             returnRequest.setRefundRequestedAt(LocalDateTime.now());
             order.getPaymentAttempts().add(refundRow("return-" + returnRequest.getUuid(),
                     new Money(new BigDecimal("500.00"), CurrencyCode.EUR), status, payment));
+        }
+    }
+
+    @Nested
+    class RefundFailedAtTheBank {
+
+        @Test
+        void requestedReturn_isOpenAgainForTheAdmin_customerAndAdminsTold() {
+            returnRequest.setRefundRequestedAt(LocalDateTime.now());
+            order.getPaymentAttempts().add(refundRow("return-" + returnRequest.getUuid(),
+                    new Money(new BigDecimal("500.00"), CurrencyCode.EUR), PaymentAttemptStatus.FAILED));
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, returnRequest.getUuid(), "expired_or_canceled_card")).isTrue();
+
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+            assertThat(returnRequest.getRefundRequestedAt()).isNull();
+            assertThat(returnRequest.getRefundAttempts()).isEqualTo(MAX_ATTEMPTS);
+            assertThat(returnRequest.getRefundGeneration()).isEqualTo(1);
+            assertThat(returnRequest.getRefundLastError()).contains("refund.failed").contains("expired_or_canceled_card");
+            verify(returnRequestRepository).save(returnRequest);
+            verify(orderRepository).save(order);
+            final ArgumentCaptor<ApplicationEvent> events = ArgumentCaptor.forClass(ApplicationEvent.class);
+            verify(eventPublisher, times(2)).publishEvent(events.capture());
+            assertThat(events.getAllValues().get(0)).isInstanceOf(ReturnRefundFailedEvent.class);
+            final AdminAlertEvent alert = (AdminAlertEvent) events.getAllValues().get(1);
+            assertThat(alert.getAdminAlertDto().getType()).isEqualTo(AdminAlertType.RETURN_REFUND_FAILED);
+            assertThat(alert.getAdminAlertDto().getAmount()).isEqualByComparingTo("500.00");
+            assertThat(alert.getAdminAlertDto().getError()).isEqualTo("expired_or_canceled_card");
+        }
+
+        @Test
+        void refundedTotalReturn_isReopened_returnedAmountTakenBack_orderDeliveredAgain() {
+            returnRequest = anAcceptedReturn(new BigDecimal("1030.00"), true);
+            when(returnRequestRepository.lockByUuid(returnRequest.getUuid())).thenReturn(Optional.of(returnRequest));
+            returnRequest.setStatus(ReturnStatus.REFUNDED);
+            returnRequest.setRefundRequestedAt(LocalDateTime.now().minusDays(2));
+            returnRequest.setRefundedAt(LocalDateTime.now().minusDays(2));
+            order.setStatus(OrderStatus.RETURNED);
+            order.setReturnedAmount(new BigDecimal("1030.00"));
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, returnRequest.getUuid(), "lost_or_stolen_card")).isTrue();
+
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+            assertThat(returnRequest.getRefundedAt()).isNull();
+            assertThat(order.getReturnedAmount()).isEqualByComparingTo("0");
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.DELIVERED);
+        }
+
+        @Test
+        void refundedPartialReturn_orderStatusUnchanged() {
+            returnRequest.setStatus(ReturnStatus.REFUNDED);
+            returnRequest.setRefundedAt(LocalDateTime.now());
+            order.setStatus(OrderStatus.RETURNED);
+            order.setReturnedAmount(new BigDecimal("800.00"));
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, returnRequest.getUuid(), "unknown")).isTrue();
+
+            assertThat(order.getReturnedAmount()).isEqualByComparingTo("300.00");
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.RETURNED);
+        }
+
+        @Test
+        void settledByHand_notReopened() {
+            returnRequest.setStatus(ReturnStatus.REFUNDED);
+            returnRequest.setManualRefundNote("Virement");
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, returnRequest.getUuid(), "unknown")).isFalse();
+
+            assertThat(returnRequest.getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+            verify(returnRequestRepository, never()).save(any());
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        void otherStatus_notReopened() {
+            returnRequest.setStatus(ReturnStatus.REFUSED_AFTER_INSPECTION);
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, returnRequest.getUuid(), "unknown")).isFalse();
+
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        void unknownReturn_notReopened() {
+            final UUID unknown = UUID.randomUUID();
+            when(returnRequestRepository.lockByUuid(unknown)).thenReturn(Optional.empty());
+
+            assertThat(delegate.reopenFailedRefundWithinTransaction(order, unknown, "unknown")).isFalse();
+
+            verifyNoInteractions(eventPublisher);
         }
     }
 

@@ -10,6 +10,7 @@ import com.novatech.cybertech.entities.enums.NotificationType;
 import com.novatech.cybertech.entities.enums.ShippingProvider;
 import com.novatech.cybertech.events.ReturnApprovedEvent;
 import com.novatech.cybertech.events.ReturnReceivedEvent;
+import com.novatech.cybertech.events.ReturnRefundFailedEvent;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
 import com.novatech.cybertech.events.ReturnRefusedEvent;
 import com.novatech.cybertech.services.core.NotificationRetryableDelivery;
@@ -84,6 +85,21 @@ class ReturnNotificationListenersTest {
                         EmailTemplateType.RETURN_REFUNDED.getTemplatePath());
         assertThat(((ReturnNotificationPayload) ctx.getAllValues().get(1).getPayload()).getRefusalReason()).isEqualTo("scratched");
         assertThat(((ReturnNotificationPayload) ctx.getAllValues().get(2).getPayload()).getRefundAmount()).isEqualByComparingTo("45.00");
+    }
+
+    @Test
+    void refundFailed_emailAndPush_withTheirOwnType() {
+        when(webPushDeliveryService.findActiveSubscriptionUuids(KEYCLOAK_ID)).thenReturn(List.of(UUID.randomUUID()));
+
+        notificationListener.on(new ReturnRefundFailedEvent(dto(CommunicationChanel.EMAIL)));
+        webPushListener.onReturnRefundFailed(new ReturnRefundFailedEvent(dto(CommunicationChanel.EMAIL)));
+
+        final ArgumentCaptor<NotificationContext<?>> ctx = captor();
+        verify(retryableDelivery, times(2)).deliver(ctx.capture());
+        assertThat(ctx.getAllValues()).extracting(NotificationContext::getNotificationType)
+                .containsExactly(NotificationType.RETURN_REFUND_FAILED, NotificationType.RETURN_REFUND_FAILED);
+        assertThat(ctx.getAllValues().get(0).getTemplatePath()).isEqualTo(EmailTemplateType.RETURN_REFUND_FAILED.getTemplatePath());
+        assertThat(ctx.getAllValues().get(1).getCommunicationChanel()).isEqualTo(CommunicationChanel.PUSH_NOTIFICATION);
     }
 
     @Test

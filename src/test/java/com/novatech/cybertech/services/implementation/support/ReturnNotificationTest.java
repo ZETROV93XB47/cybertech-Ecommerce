@@ -9,6 +9,7 @@ import com.novatech.cybertech.services.core.NotificationProcessor;
 import com.novatech.cybertech.services.implementation.ReturnApprovedNotification;
 import com.novatech.cybertech.services.implementation.ReturnNotification;
 import com.novatech.cybertech.services.implementation.ReturnReceivedNotification;
+import com.novatech.cybertech.services.implementation.ReturnRefundFailedNotification;
 import com.novatech.cybertech.services.implementation.ReturnRefundedNotification;
 import com.novatech.cybertech.services.implementation.ReturnRefusedNotification;
 import com.novatech.cybertech.services.implementation.ShippingConfirmationPayload;
@@ -41,7 +42,8 @@ class ReturnNotificationTest {
                 Arguments.of(new ReturnApprovedNotification(), NotificationType.RETURN_APPROVED, EmailTemplateType.RETURN_APPROVED),
                 Arguments.of(new ReturnReceivedNotification(), NotificationType.RETURN_RECEIVED, EmailTemplateType.RETURN_RECEIVED),
                 Arguments.of(new ReturnRefusedNotification(), NotificationType.RETURN_REFUSED, EmailTemplateType.RETURN_REFUSED),
-                Arguments.of(new ReturnRefundedNotification(), NotificationType.RETURN_REFUNDED, EmailTemplateType.RETURN_REFUNDED));
+                Arguments.of(new ReturnRefundedNotification(), NotificationType.RETURN_REFUNDED, EmailTemplateType.RETURN_REFUNDED),
+                Arguments.of(new ReturnRefundFailedNotification(), NotificationType.RETURN_REFUND_FAILED, EmailTemplateType.RETURN_REFUND_FAILED));
     }
 
     @ParameterizedTest

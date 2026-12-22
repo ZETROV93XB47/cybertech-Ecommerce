@@ -16,6 +16,7 @@ import com.novatech.cybertech.fixtures.support.stubs.StripeEventBuilder;
 import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.ProcessedWebhookEventRepository;
 import com.novatech.cybertech.services.core.PaymentOutboxService;
+import com.novatech.cybertech.services.core.RefundFailureService;
 import com.novatech.cybertech.services.implementation.PaymentWebhookServiceImp;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
@@ -89,6 +90,9 @@ class PaymentWebhookServiceImpTest {
 
     @Mock
     private PaymentOutboxService paymentOutboxService;
+
+    @Mock
+    private RefundFailureService refundFailureService;
 
     @InjectMocks
     private PaymentWebhookServiceImp service;
@@ -230,6 +234,38 @@ class PaymentWebhookServiceImpTest {
                 UUID.randomUUID().toString().replace("-", ""),
                 paymentIntentId,
                 orderUuid
+        );
+    }
+
+    private static String refundFailedJson(final String refundId) {
+        return """
+                {
+                  "id": "evt_%s",
+                  "object": "event",
+                  "api_version": "2024-04-10",
+                  "created": %d,
+                  "type": "refund.failed",
+                  "livemode": false,
+                  "pending_webhooks": 0,
+                  "request": {"id": null, "idempotency_key": null},
+                  "data": {
+                    "object": {
+                      "id": "%s",
+                      "object": "refund",
+                      "amount": 50000,
+                      "currency": "eur",
+                      "payment_intent": "pi_refund_failed",
+                      "status": "failed",
+                      "failure_reason": "expired_or_canceled_card",
+                      "metadata": {"orderUuid": "%s"}
+                    }
+                  }
+                }
+                """.formatted(
+                UUID.randomUUID().toString().replace("-", ""),
+                System.currentTimeMillis() / 1000L,
+                refundId,
+                UUID.randomUUID()
         );
     }
 
@@ -539,6 +575,40 @@ class PaymentWebhookServiceImpTest {
             verify(attemptRepository, never()).save(any(PaymentEntity.class));
             // The refund path does NOT publish PaymentSucceededEvent
             verify(eventPublisher, never()).publishEvent(any(PaymentSucceededEvent.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("handleRefundFailed")
+    class HandleRefundFailed {
+
+        @Test
+        @DisplayName("refund of this application: handed to RefundFailureService with Stripe's reason, ledger sealed")
+        void ownRefund_isHandledAndRecorded() {
+            final String payload = refundFailedJson("re_ours");
+            final Event event = toEvent(payload);
+            when(processedWebhookEventRepository.existsByStripeEventId(event.getId())).thenReturn(false);
+            when(refundFailureService.handleRefundFailed("re_ours", "expired_or_canceled_card", event.getId())).thenReturn(true);
+
+            service.handleEvent(event, payload);
+
+            verify(refundFailureService).handleRefundFailed("re_ours", "expired_or_canceled_card", event.getId());
+            verify(processedWebhookEventRepository).save(any(ProcessedWebhookEventEntity.class));
+            verifyNoInteractions(paymentOutboxService);
+        }
+
+        @Test
+        @DisplayName("refund unknown to the payment table (shared Stripe account): ignored, not recorded")
+        void foreignRefund_isNotRecorded() {
+            final String payload = refundFailedJson("re_foreign");
+            final Event event = toEvent(payload);
+            when(processedWebhookEventRepository.existsByStripeEventId(event.getId())).thenReturn(false);
+            when(refundFailureService.handleRefundFailed(anyString(), anyString(), anyString())).thenReturn(false);
+
+            service.handleEvent(event, payload);
+
+            verify(processedWebhookEventRepository, never()).save(any(ProcessedWebhookEventEntity.class));
+            verifyNoInteractions(eventPublisher);
         }
     }
 

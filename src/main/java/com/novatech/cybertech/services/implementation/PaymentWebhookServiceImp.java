@@ -13,12 +13,14 @@ import com.novatech.cybertech.repositories.PaymentAttemptRepository;
 import com.novatech.cybertech.repositories.ProcessedWebhookEventRepository;
 import com.novatech.cybertech.services.core.PaymentOutboxService;
 import com.novatech.cybertech.services.core.PaymentWebhookService;
+import com.novatech.cybertech.services.core.RefundFailureService;
 import com.novatech.cybertech.utils.OrderPaymentUtils;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Charge;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.PaymentIntent;
+import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,7 +54,9 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.STRIPE_META
  * {@link PaymentSucceededEvent} (consumed by the order-confirmation listener, which flips the order
  * to PAID; {@code ShipAllPaidOrdersTasklet} ships it once its modification window is over).
  * {@code payment_intent.payment_failed} publishes {@link PaymentFailedEvent}.
- * {@code charge.refunded} publishes {@link PaymentRefundedEvent}.
+ * {@code charge.refunded} publishes {@link PaymentRefundedEvent}. {@code refund.failed} (a refund
+ * Stripe accepted that the bank refused later) is applied at once by {@link RefundFailureService}
+ * (refund row FAILED, return reopened, admin alert), in this transaction.
  *
  * <p><b>Foreign events</b>: the Stripe test account is shared, so {@code stripe listen} also
  * forwards the payments of other integrations. A payment event without our {@code order_uuid}
@@ -76,12 +80,14 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
     private static final String CHARGE_REFUNDED = "charge.refunded";
     private static final String PAYMENT_INTENT_SUCCEEDED = "payment_intent.succeeded";
     private static final String PAYMENT_INTENT_PAYMENT_FAILED = "payment_intent.payment_failed";
+    private static final String REFUND_FAILED = "refund.failed";
     private static final Set<String> PAYMENT_EVENT_TYPES = Set.of(PAYMENT_INTENT_SUCCEEDED, PAYMENT_INTENT_PAYMENT_FAILED, CHARGE_REFUNDED);
 
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentAttemptRepository attemptRepository;
     private final ProcessedWebhookEventRepository processedWebhookEventRepository;
     private final PaymentOutboxService paymentOutboxService;
+    private final RefundFailureService refundFailureService;
     // Use the Spring-managed Jackson 3 ObjectMapper instead of instantiating a new one — avoids losing global module config (Java time, custom serializers) and is cheaper than per-call construction
     private final ObjectMapper objectMapper;
 
@@ -157,6 +163,10 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
                 handleRefund(event, stripeWebhookEventDto);
                 handled = true;
             }
+
+            // Its refund metadata is not the PaymentIntent's: a foreign refund is told apart by its
+            // id, unknown to the payment table (not recorded either, as the other foreign events).
+            case REFUND_FAILED -> handled = handleRefundFailed(event);
 
             default -> log.info("Unhandled Stripe event type: {}", event.getType());
         }
@@ -259,6 +269,24 @@ public class PaymentWebhookServiceImp implements PaymentWebhookService {
 
         final UUID outboxUuid = paymentOutboxService.recordPending(PaymentOutboxEventType.REFUNDED, event.getId(), dto);
         eventPublisher.publishEvent(new PaymentRefundedEvent(dto, outboxUuid));
+    }
+
+    /**
+     * Handle {@code refund.failed}: see {@link RefundFailureService#handleRefundFailed}.
+     *
+     * @return {@code false} for a refund this application did not create (ignored, not recorded)
+     */
+    private boolean handleRefundFailed(final Event event) {
+
+        final Refund refund = (Refund) deserializeDataObject(event);
+        log.warn("Refund failed: stripeRefundID={}, paymentIntent={}, reason={}", refund.getId(), refund.getPaymentIntent(), refund.getFailureReason());
+
+        final boolean ours = refundFailureService.handleRefundFailed(refund.getId(), refund.getFailureReason(), event.getId());
+        if (!ours) {
+            log.warn("Stripe event id={} refund.failed for unknown refund {}: not created by this application (shared Stripe account) — ignored",
+                    event.getId(), refund.getId());
+        }
+        return ours;
     }
 
     /**

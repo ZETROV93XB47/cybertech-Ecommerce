@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EmailTemplateTypeEnumTest {
 
     @Test
-    void hasThirteenTemplates() {
+    void hasFifteenTemplates() {
         assertThat(EmailTemplateType.values()).containsExactly(
                 EmailTemplateType.ORDER_CANCELLATION,
                 EmailTemplateType.ORDER_PENDING_PAYMENT,
@@ -23,7 +23,9 @@ class EmailTemplateTypeEnumTest {
                 EmailTemplateType.RETURN_APPROVED,
                 EmailTemplateType.RETURN_RECEIVED,
                 EmailTemplateType.RETURN_REFUSED,
-                EmailTemplateType.RETURN_REFUNDED);
+                EmailTemplateType.RETURN_REFUNDED,
+                EmailTemplateType.RETURN_REFUND_FAILED,
+                EmailTemplateType.ADMIN_ALERT);
     }
 
     @ParameterizedTest

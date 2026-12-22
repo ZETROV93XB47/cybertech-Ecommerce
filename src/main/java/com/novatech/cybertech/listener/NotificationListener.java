@@ -15,6 +15,7 @@ import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.events.ReturnApprovedEvent;
 import com.novatech.cybertech.events.ReturnEvent;
 import com.novatech.cybertech.events.ReturnReceivedEvent;
+import com.novatech.cybertech.events.ReturnRefundFailedEvent;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
 import com.novatech.cybertech.events.ReturnRefusedEvent;
 import com.novatech.cybertech.utils.ReturnEventUtils;
@@ -145,6 +146,13 @@ public class NotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(final ReturnRefundedEvent event) {
         deliverReturnNotification(event, NotificationType.RETURN_REFUNDED, EmailTemplateType.RETURN_REFUNDED);
+    }
+
+    /** The bank refused the refund Stripe had accepted: the customer is told we will refund them otherwise. */
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(final ReturnRefundFailedEvent event) {
+        deliverReturnNotification(event, NotificationType.RETURN_REFUND_FAILED, EmailTemplateType.RETURN_REFUND_FAILED);
     }
 
     /** One return notification on the customer's channel (e-mail or SMS). */

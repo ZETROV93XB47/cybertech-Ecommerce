@@ -14,6 +14,7 @@ import com.novatech.cybertech.services.core.WebPushDeliveryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Component("pushNotificationProcessor")
@@ -38,6 +39,8 @@ public class PushNotificationProcessor implements NotificationProcessor {
     private static final String RETURN_REFUSED_BODY = "Votre retour a été refusé après inspection : %s";
     private static final String RETURN_REFUNDED_TITLE = "Retour remboursé";
     private static final String RETURN_REFUNDED_BODY = "Votre retour a été remboursé : %s €.";
+    private static final String RETURN_REFUND_FAILED_TITLE = "Remboursement non abouti";
+    private static final String RETURN_REFUND_FAILED_BODY = "Votre banque a refusé le remboursement de %s € : nous revenons vers vous pour vous rembourser.";
 
     private final WebPushDeliveryService webPushDeliveryService;
 
@@ -101,9 +104,16 @@ public class PushNotificationProcessor implements NotificationProcessor {
             case RETURN_RECEIVED -> new PushText(RETURN_RECEIVED_TITLE, RETURN_RECEIVED_BODY);
             case RETURN_REFUSED -> new PushText(RETURN_REFUSED_TITLE, RETURN_REFUSED_BODY.formatted(payload.getRefusalReason()));
             case RETURN_REFUNDED -> new PushText(RETURN_REFUNDED_TITLE, RETURN_REFUNDED_BODY.formatted(payload.getRefundAmount()));
+            case RETURN_REFUND_FAILED -> new PushText(RETURN_REFUND_FAILED_TITLE, RETURN_REFUND_FAILED_BODY.formatted(cardPartOf(payload)));
             case null, default -> throw new NoStrategyFoundForProcessingTheRequest(
                     "Web Push is not supported for NotificationType=" + type + " with a return payload");
         };
+    }
+
+    /** What the card should have got back: the refund minus the part given back to the order's store credit. */
+    private static BigDecimal cardPartOf(final ReturnNotificationPayload payload) {
+        return payload.getRefundAmount() == null || payload.getStoreCreditRestoredAmount() == null
+                ? payload.getRefundAmount() : payload.getRefundAmount().subtract(payload.getStoreCreditRestoredAmount());
     }
 
     private static String deliveryBody(final NotificationContext<?> notificationContext) {

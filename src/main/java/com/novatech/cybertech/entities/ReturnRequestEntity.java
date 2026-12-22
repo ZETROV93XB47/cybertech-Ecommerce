@@ -150,6 +150,14 @@ public class ReturnRequestEntity extends BaseEntity<Long> {
     private String refundLastError;
 
     /**
+     * Refunds of this return Stripe accepted and then reported failed ({@code refund.failed}): the
+     * next request uses keys of this series ({@code ReturnRefundUtils#idempotencyKey}), 0 before.
+     */
+    @Builder.Default
+    @Column(name = "refundGeneration", nullable = false)
+    private int refundGeneration = 0;
+
+    /**
      * Set when an admin settled the refund outside Stripe after the retries gave up (returns 3/3,
      * {@code POST /admin/returns/{uuid}/refunded-manually}): how it was refunded.
      */

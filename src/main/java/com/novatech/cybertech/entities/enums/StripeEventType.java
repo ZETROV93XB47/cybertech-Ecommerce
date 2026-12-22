@@ -16,6 +16,7 @@ public enum StripeEventType {
     PAYMENT_INTENT_PAYMENT_FAILED("payment_intent.payment_failed"),
     CHECKOUT_SESSION_COMPLETED("checkout.session.completed"),
     CHARGE_REFUNDED("charge.refunded"),
+    REFUND_FAILED("refund.failed"),
     UNKNOWN("unknown");
 
     private final String value;

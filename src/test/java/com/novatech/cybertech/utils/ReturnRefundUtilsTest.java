@@ -37,6 +37,27 @@ class ReturnRefundUtilsTest {
     }
 
     @Test
+    void idempotencyKey_aNewSeriesAfterARefundFailedAtTheBank_stillARefundOfTheReturn() {
+        final PaymentEntity payment = PaymentEntityBuilder.aValidPaymentBuilder().id(7L).build();
+
+        assertThat(ReturnRefundUtils.idempotencyKey(RETURN_UUID, payment, true, 0)).isEqualTo("return-" + RETURN_UUID);
+        assertThat(ReturnRefundUtils.idempotencyKey(RETURN_UUID, payment, true, 1)).isEqualTo("return-" + RETURN_UUID + "-r1");
+        assertThat(ReturnRefundUtils.idempotencyKey(RETURN_UUID, payment, false, 2)).isEqualTo("return-" + RETURN_UUID + "-7-r2");
+        assertThat(ReturnRefundUtils.idempotencyKey(RETURN_UUID, payment, false, 2)).hasSizeLessThanOrEqualTo(80);
+        assertThat(ReturnRefundUtils.isRefundOf(withKey("return-" + RETURN_UUID + "-r1"), RETURN_UUID)).isTrue();
+    }
+
+    @Test
+    void returnUuidOf_readsTheReturnFromTheKey_emptyForAnOrderRefund() {
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey("return-" + RETURN_UUID))).contains(RETURN_UUID);
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey("return-" + RETURN_UUID + "-7-r2"))).contains(RETURN_UUID);
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey("cancel-" + UUID.randomUUID()))).isEmpty();
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey("return-short"))).isEmpty();
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey("return-" + "z".repeat(36)))).isEmpty();
+        assertThat(ReturnRefundUtils.returnUuidOf(withKey(null))).isEmpty();
+    }
+
+    @Test
     void isRefundOf_matchesOnlyTheKeysOfThisReturn() {
         assertThat(ReturnRefundUtils.isRefundOf(withKey("return-" + RETURN_UUID), RETURN_UUID)).isTrue();
         assertThat(ReturnRefundUtils.isRefundOf(withKey("return-" + RETURN_UUID + "-7"), RETURN_UUID)).isTrue();

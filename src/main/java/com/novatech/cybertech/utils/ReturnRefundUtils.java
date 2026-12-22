@@ -20,11 +20,15 @@ import static com.novatech.cybertech.constants.CyberTechAppConstants.RETURN_REFU
  * {@code return-<returnUuid>} for the part refunded on the order's latest captured payment (the
  * only one in practice), {@code return-<returnUuid>-<paymentId>} for a part refunded on an
  * earlier payment (order paid in two steps after an {@code updateOrder}). The same key is sent to
- * Stripe, so a retry never refunds twice.
+ * Stripe, so a retry never refunds twice. Once Stripe reported a refund of the return failed
+ * ({@code refund.failed}), its next request uses a new series of keys ({@code -r<generation>}
+ * suffix): under the old key Stripe would replay the old refund for 24 h instead of creating one.
  */
 public final class ReturnRefundUtils {
 
     private static final String PAYMENT_SEPARATOR = "-";
+    private static final String GENERATION_SEPARATOR = "-r";
+    private static final int UUID_LENGTH = 36;
 
     private ReturnRefundUtils() {
     }
@@ -41,6 +45,34 @@ public final class ReturnRefundUtils {
      */
     public static String idempotencyKey(final UUID returnUuid, final PaymentEntity payment, final boolean latestCapturedPayment) {
         return latestCapturedPayment ? idempotencyKey(returnUuid) : idempotencyKey(returnUuid) + PAYMENT_SEPARATOR + payment.getId();
+    }
+
+    /**
+     * Key of the part of the refund taken from {@code payment}, in the series {@code generation}
+     * (0 until a refund of the return failed after Stripe accepted it, then one more per failure).
+     */
+    public static String idempotencyKey(final UUID returnUuid, final PaymentEntity payment, final boolean latestCapturedPayment,
+                                        final int generation) {
+        final String key = idempotencyKey(returnUuid, payment, latestCapturedPayment);
+        return generation > 0 ? key + GENERATION_SEPARATOR + generation : key;
+    }
+
+    /**
+     * The return a REFUND row belongs to, read from its idempotency key; empty for a refund that
+     * is not one of a return ({@code cancelOrder}, {@code updateOrder}).
+     */
+    public static Optional<UUID> returnUuidOf(final PaymentEntity payment) {
+        final String key = payment.getIdempotencyKey();
+        if (key == null || !key.startsWith(RETURN_REFUND_IDEMPOTENCY_KEY_PREFIX)
+                || key.length() < RETURN_REFUND_IDEMPOTENCY_KEY_PREFIX.length() + UUID_LENGTH) {
+            return Optional.empty();
+        }
+        try {
+            final int start = RETURN_REFUND_IDEMPOTENCY_KEY_PREFIX.length();
+            return Optional.of(UUID.fromString(key.substring(start, start + UUID_LENGTH)));
+        } catch (IllegalArgumentException notAUuid) {
+            return Optional.empty();
+        }
     }
 
     /** {@code true} when {@code payment} is a refund row of the return {@code returnUuid}. */

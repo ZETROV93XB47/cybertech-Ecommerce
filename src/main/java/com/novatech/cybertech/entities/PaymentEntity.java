@@ -53,7 +53,7 @@ public class PaymentEntity extends BaseEntity<Long> {
     @Column(name = "providerEventId", unique = true)
     private String providerEventId;
 
-    @Column(name = "idempotencyKey", nullable = false, updatable = false, length = 64)
+    @Column(name = "idempotencyKey", nullable = false, updatable = false, length = 80)
     private String idempotencyKey;
 
     /**

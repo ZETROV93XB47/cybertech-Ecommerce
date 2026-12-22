@@ -11,12 +11,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StripeEventTypeEnumTest {
 
     @Test
-    void hasFiveEvents() {
+    void hasSixEvents() {
         assertThat(StripeEventType.values()).containsExactly(
                 StripeEventType.PAYMENT_INTENT_SUCCEEDED,
                 StripeEventType.PAYMENT_INTENT_PAYMENT_FAILED,
                 StripeEventType.CHECKOUT_SESSION_COMPLETED,
                 StripeEventType.CHARGE_REFUNDED,
+                StripeEventType.REFUND_FAILED,
                 StripeEventType.UNKNOWN);
     }
 

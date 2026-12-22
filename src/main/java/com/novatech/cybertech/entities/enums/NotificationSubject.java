@@ -18,7 +18,10 @@ public enum NotificationSubject {
     RETURN_APPROVED("Votre retour est accepté - Cybertech"),
     RETURN_RECEIVED("Nous avons reçu votre colis retour - Cybertech"),
     RETURN_REFUSED("Votre retour a été refusé après inspection - Cybertech"),
-    RETURN_REFUNDED("Votre retour a été remboursé - Cybertech");
+    RETURN_REFUNDED("Votre retour a été remboursé - Cybertech"),
+    RETURN_REFUND_FAILED("Le remboursement de votre retour n'a pas abouti - Cybertech"),
+    /** Prefix of the admin alert e-mails, followed by the alert title. */
+    ADMIN_ALERT("[Cybertech admin] Action requise");
 
     private final String subject;
 }

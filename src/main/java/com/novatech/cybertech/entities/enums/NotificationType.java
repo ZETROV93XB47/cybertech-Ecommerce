@@ -23,5 +23,7 @@ public enum NotificationType {
     /** The inspection refused the return, with its reason (e-mail/SMS + Web Push). */
     RETURN_REFUSED,
     /** Stripe confirmed the refund of the return, with its amount (e-mail/SMS + Web Push). */
-    RETURN_REFUNDED
+    RETURN_REFUNDED,
+    /** Stripe accepted the refund of the return, then the bank refused it ({@code refund.failed}) (e-mail/SMS + Web Push). */
+    RETURN_REFUND_FAILED
 }

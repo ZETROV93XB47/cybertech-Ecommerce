@@ -37,7 +37,14 @@ import com.novatech.cybertech.services.core.OrderPaymentConfirmationTransactiona
 import com.novatech.cybertech.services.core.PaymentAttemptProcessor;
 import com.novatech.cybertech.utils.ReturnInspectionSimulationUtils;
 import org.awaitility.Awaitility;
+import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import com.novatech.cybertech.events.AdminAlertEvent;
+import com.novatech.cybertech.entities.enums.AdminAlertType;
+import com.novatech.cybertech.fixtures.support.stubs.StripeEventBuilder;
+import com.novatech.cybertech.services.core.PaymentWebhookService;
+import com.stripe.model.Event;
+import com.stripe.net.Webhook;
 import java.time.Duration;
 import com.novatech.cybertech.dto.request.returns.ReturnItemRequestDto;
 import com.novatech.cybertech.dto.request.returns.ReturnRejectionRequestDto;
@@ -184,6 +191,8 @@ class ReturnFlowIT {
     @Autowired private NotificationRepository notificationRepository;
     @Autowired private OrderPaymentConfirmationTransactionalDelegate paymentConfirmationDelegate;
     @Autowired private DiscountCampaignService discountCampaignService;
+    @Autowired private PaymentWebhookService paymentWebhookService;
+    @Autowired private ApplicationEvents applicationEvents;
 
     private UserEntity user;
     private ProductEntity laptop;
@@ -744,6 +753,69 @@ class ReturnFlowIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath(ERROR_CODE).value("INVALID_RETURN_STATUS_TRANSITION"));
         awaitNotifications(NotificationType.RETURN_REFUNDED);
+    }
+
+    @Test
+    @DisplayName("refund.failed: refund REFUNDED then refused by the bank -> return ACCEPTED again, customer and admins told, listed; admin retry under a new key")
+    void refundFailedAtTheBankReopensTheReturn() throws Exception {
+        final OrderEntity order = seedPaidDeliveredOrder(null, BigDecimal.ZERO);
+        when(stripeProcessor.refund(any(), any(), any(), any())).thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_it_bank_refused"));
+        final UUID returnUuid = UUID.fromString(uuidOf(requestReturn(user.getKeycloakId(), order, ReturnReason.WITHDRAWAL, item(order, 0, 1))));
+        transitAndInspect(returnUuid);
+        confirmRefundWebhook(order);
+        assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(orderRepository.findByUuid(order.getUuid()).orElseThrow().getReturnedAmount()).isEqualByComparingTo("500.00");
+
+        refundFailedWebhook("re_it_bank_refused");
+
+        final ReturnRequestEntity reopened = returnRequestRepository.findByUuid(returnUuid).orElseThrow();
+        assertThat(reopened.getStatus()).isEqualTo(ReturnStatus.ACCEPTED);
+        assertThat(reopened.getRefundRequestedAt()).isNull();
+        assertThat(reopened.getRefundedAt()).isNull();
+        assertThat(reopened.getRefundGeneration()).isEqualTo(1);
+        assertThat(orderRepository.findByUuid(order.getUuid()).orElseThrow().getReturnedAmount()).isEqualByComparingTo("0");
+        assertThat(paymentAttemptRepository.findByStripePaymentID("re_it_bank_refused").orElseThrow().getStatus())
+                .isEqualTo(PaymentAttemptStatus.FAILED);
+        assertThat(applicationEvents.stream(AdminAlertEvent.class).map(event -> event.getAdminAlertDto().getType()))
+                .containsExactly(AdminAlertType.RETURN_REFUND_FAILED);
+        mockMvc.perform(get(REFUND_FAILURES).with(jwtAdmin(ADMIN_KC)).accept(APPLICATION_JSON))
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].returnUuid").value(returnUuid.toString()))
+                .andExpect(jsonPath("$.content[0].outstandingCardRefund").value(500.0))
+                .andExpect(jsonPath("$.content[0].abandoned").value(true))
+                .andExpect(jsonPath("$.content[0].refundLastError", org.hamcrest.Matchers.containsString("expired_or_canceled_card")));
+        // Delivered twice by Stripe: changes nothing more.
+        refundFailedWebhook("re_it_bank_refused");
+        assertThat(applicationEvents.stream(AdminAlertEvent.class)).hasSize(1);
+        // The retry job leaves it alone (attempts at the maximum).
+        reset(stripeProcessor);
+        assertStepCompleted(run(retryRefundsStep));
+        verify(stripeProcessor, never()).refund(any(), any(), any(), any());
+
+        // The customer has a new card: admin retry, a new key so Stripe creates a new refund.
+        when(stripeProcessor.refund(any(), any(), any(), any())).thenReturn(new PaymentAttemptResult(PaymentAttemptStatus.SUCCESS, "re_it_second"));
+        mockMvc.perform(post(RETRY_REFUND, returnUuid).with(jwtAdmin(ADMIN_KC)).with(csrf()).accept(APPLICATION_JSON))
+                .andExpect(status().isOk());
+        verify(stripeProcessor).refund(eq(order.getUuid()), eq(new Money(new BigDecimal("500.00"), CurrencyCode.EUR)),
+                eq("return-" + returnUuid + "-r1"), eq(STRIPE_PAYMENT_ID));
+        confirmRefundWebhook(order);
+        assertThat(returnRequestRepository.findByUuid(returnUuid).orElseThrow().getStatus()).isEqualTo(ReturnStatus.REFUNDED);
+        assertThat(orderRepository.findByUuid(order.getUuid()).orElseThrow().getReturnedAmount()).isEqualByComparingTo("500.00");
+        awaitNotifications(NotificationType.RETURN_REFUND_FAILED);
+    }
+
+    /** What Stripe sends when the bank refuses a refund it had accepted: {@code refund.failed}, through the webhook service. */
+    private void refundFailedWebhook(final String refundId) throws Exception {
+        final String secret = "whsec_it_refund_failed";
+        final String payload = """
+                {"id": "evt_%s", "object": "event", "api_version": "2024-04-10", "created": %d, "type": "refund.failed",
+                 "livemode": false, "pending_webhooks": 0, "request": {"id": null, "idempotency_key": null},
+                 "data": {"object": {"id": "%s", "object": "refund", "amount": 50000, "currency": "eur",
+                   "payment_intent": "%s", "status": "failed", "failure_reason": "expired_or_canceled_card"}}}
+                """.formatted(UUID.randomUUID().toString().replace("-", ""), System.currentTimeMillis() / 1000L, refundId, STRIPE_PAYMENT_ID);
+        final StripeEventBuilder.Signed signed = StripeEventBuilder.signedPayloadNow(secret, payload);
+        final Event event = Webhook.constructEvent(signed.payload(), signed.header(), secret);
+        paymentWebhookService.handleEvent(event, signed.payload());
     }
 
     private void stripeRefundsSucceed() {

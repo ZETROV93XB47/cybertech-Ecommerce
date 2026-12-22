@@ -3745,7 +3745,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"evt_test_webhook\",\n  \"object\": \"event\",\n  \"type\": \"payment_intent.succeeded\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"pi_test_123\",\n      \"object\": \"payment_intent\",\n      \"amount\": 249999,\n      \"currency\": \"eur\",\n      \"status\": \"succeeded\",\n      \"metadata\": { \"orderUuid\": \"99999999-aaaa-bbbb-cccc-dddddddddddd\" }\n    }\n  }\n}"
             },
-            "description": "Stripe-only endpoint. Use the Stripe CLI (`stripe listen --forward-to ...`) to deliver real signed events; this Postman entry is for documentation only — calling it directly will return 400 because the `Stripe-Signature` header is fake.\n\n- Roles: none (public, signature-verified).\n- Success: 200 OK (Stripe is informed not to retry).\n- Errors: 400 if signature is invalid or payload is malformed JSON."
+            "description": "Stripe-only endpoint. Use the Stripe CLI (`stripe listen --forward-to ...`) to deliver real signed events; this Postman entry is for documentation only — calling it directly will return 400 because the `Stripe-Signature` header is fake.\n\nHandled events: `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed` (a refund the bank refused after Stripe accepted it: refund row FAILED, the return goes back to ACCEPTED and shows in `Returns > Admin: failed refunds (paged)`, customer and admin e-mails). Others are ignored.\n\n- Roles: none (public, signature-verified).\n- Success: 200 OK (Stripe is informed not to retry).\n- Errors: 400 if signature is invalid or payload is malformed JSON."
           },
           "event": [
             {

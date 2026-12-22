@@ -47,7 +47,24 @@ public interface ReturnRefundTransactionalDelegate {
      */
     void markRefundedManuallyWithinTransaction(UUID returnUuid, String note);
 
-    /** Counts a failed refund request on the return ({@code refundAttempts + 1}, {@code refundLastError}); ERROR log at the last attempt. */
+    /**
+     * {@code refund.failed} of a refund of the return {@code returnUuid}, in the webhook transaction
+     * ({@code REQUIRED}, {@code order} already locked, the failed REFUND row already {@code FAILED}):
+     * the return is open again, {@code ACCEPTED} with its refund to request
+     * ({@code refundRequestedAt = null}), not retried on its own ({@code refundAttempts} at the
+     * maximum), next keys in a new series ({@code refundGeneration + 1}). A return already
+     * {@code REFUNDED} is reopened first (order {@code returnedAmount} decreased, order back to
+     * {@code DELIVERED} for a total return). Publishes {@code ReturnRefundFailedEvent} (customer)
+     * and an {@code AdminAlertEvent}.
+     *
+     * @return {@code false} when the return is unknown, settled by hand or in another status (nothing changed)
+     */
+    boolean reopenFailedRefundWithinTransaction(OrderEntity order, UUID returnUuid, String failureReason);
+
+    /**
+     * Counts a failed refund request on the return ({@code refundAttempts + 1}, {@code refundLastError});
+     * ERROR log and {@code AdminAlertEvent} ({@code RETURN_REFUND_ABANDONED}) at the last attempt.
+     */
     void recordFailureWithinTransaction(UUID returnUuid, String error);
 
     /**

@@ -1,5 +1,14 @@
 # Plan
 
+- [x] **Session du 2026-12-22 (nuit) — `refund.failed` + alertes admin** (estimé ~1 h 30). `mvnw test` 3 439 / 0 échec / 17 ignorés ; `ReturnFlowIT` 16/16 (+1), `OrderFlowIT` 21/21, `PaymentWebhookFlowIT` 16/16.
+  - [x] Webhook `refund.failed` (`StripeEventType.REFUND_FAILED`) → `RefundFailureService(Imp)` : ligne REFUND `FAILED` (commande verrouillée), retour rouvert ou alerte « commande ».
+  - [x] `ReturnRefundTransactionalDelegate.reopenFailedRefundWithinTransaction` : retour `ACCEPTED` à redemander (même s'il était `REFUNDED` : `returnedAmount` repris, commande `DELIVERED` si total), tentatives au maximum, `refundGeneration` + 1.
+  - [x] Clés d'idempotence par série (`return-<uuid>[-<paymentId>]-r<n>`, `ReturnRefundUtils.idempotencyKey(..., generation)`, `returnUuidOf`) ; `paymentTable.idempotencyKey` en 80 ; `returnRequestTable.refundGeneration` (schéma).
+  - [x] Alertes admin : `AdminAlertType`, `AdminAlertDto`, `AdminAlertEvent`, `AdminAlertListener` (AFTER_COMMIT), `AdminAlertService(Imp)`, `email/admin-alert.html`, `cybertech.admin.alert.recipients` ; alerte à l'abandon (`countFailure`, une fois par série).
+  - [x] Client : `RETURN_REFUND_FAILED` (type, sujet, gabarit `return-refund-failed.html`, `ReturnRefundFailedNotification`, e-mail/SMS + Web Push).
+  - [x] Tests : delegate (+9), `RefundFailureServiceImpTest` (+9, nouveau), `AdminAlertServiceImpTest` (+4, nouveau), webhook (+2), utils (+2), gabarits (+3, nouveau), notifications (+3), enums (4 mis à jour), `ReturnFlowIT` (+1).
+  - [x] Docs : `docs/returns.md` (« Remboursement refusé par la banque », « Alertes admin », notifications, propriétés), prompt front, Postman (description du webhook), progress.md.
+
 - [x] **Session du 2026-12-22 (fin) — Retours 3/3 : suivi admin des remboursements en échec + prompt front** (estimé ~1 h 30). `mvnw test` 3 398 / 0 échec / 17 ignorés ; `ReturnFlowIT` 15/15.
   - [x] `returnRequestTable.manualRefundNote`, `ReturnRequestResponseDto.refundedManually` ; `ReturnRequestRepository.findRefundFailures` ; `ReturnRefundUtils.markRefundedClosingTotal` (commun règlement / webhook / manuel).
   - [x] `ReturnRefundTransactionalDelegate` : `resetAttemptsWithinTransaction`, `markRefundedManuallyWithinTransaction` (commande puis retour verrouillés) ; tests.

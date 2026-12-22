@@ -1,10 +1,12 @@
 # Progress — Cybertech E-Commerce Backend
 
-_Dernière mise à jour : TVA 2/2 lot C2, bon d'achat utilisé au paiement (2026-12-22) — branche `develop_back`._
+_Dernière mise à jour : `refund.failed` + alertes admin (2026-12-22) — branche `develop_back`._
 
 ---
 
 ## 1. SITTREP
+
+**Session du 2026-12-22 (nuit) — `refund.failed` + alertes admin.** (1) **`refund.failed`** (la banque refuse un remboursement que Stripe avait accepté, souvent déjà `succeeded` ; l'argent revient sur le solde Stripe) : le webhook retrouve la ligne REFUND par son id `re_...` (inconnue = autre intégration du compte partagé, ignorée), verrouille la commande, passe la ligne `FAILED`. Remboursement d'un retour : le retour redevient `ACCEPTED` à redemander, même s'il était déjà `REFUNDED` (`returnedAmount` repris, commande `RETURNED` → `DELIVERED` pour un retour total), tentatives au maximum (pas de relance automatique), raison Stripe dans `refundLastError`, visible dans `GET /admin/returns/refund-failures` ; e-mail/SMS/Web Push `RETURN_REFUND_FAILED` au client. Autre remboursement (commande annulée ou réduite) : alerte admin seulement. (2) **Clés d'idempotence par série** : après un `refund.failed`, la relance admin utilise `return-<uuid>-r<n>` (`refundGeneration`), sinon Stripe rejouerait 24 h le remboursement échoué. (3) **Alertes admin** par e-mail (`cybertech.admin.alert.recipients`, après commit) : remboursement de retour abandonné par la reprise (une fois par série), `refund.failed` d'un retour, `refund.failed` d'une commande. Choix faits sans le propriétaire (à valider) : destinataires en config plutôt que les admins Keycloak ; pas d'endpoint « convertir en bon d'achat » ; pas de relance des e-mails admin en échec (log ERROR). Tests : `mvnw test` 3 439 / 0 échec / 17 ignorés ; `ReturnFlowIT` 16/16 (+1), `OrderFlowIT` 21/21, `PaymentWebhookFlowIT` 16/16 ; suite IT complète et seuil JaCoCo `verify` non relancés.
 
 **Session du 2026-12-22 (fin) — Retours 3/3 : suivi admin des remboursements en échec + prompt front. Le chantier retours est terminé.** (1) **Liste** `GET /admin/returns/refund-failures` : retours `ACCEPTED` carte dont Stripe n'a pas accepté le remboursement après au moins un échec (`customerEmail`, `outstandingCardRefund`, `refundAttempts` / `maxAttempts`, `abandoned`, `refundLastError`), plus anciens d'abord. (2) **Relance** `POST /admin/returns/{uuid}/retry-refund` : tentatives remises à 0, remboursement redemandé aussitôt avec les mêmes clés d'idempotence. (3) **Règlement manuel** `POST /admin/returns/{uuid}/refunded-manually` (`note` obligatoire) : retour `REFUNDED` hors Stripe (`manualRefundNote`, `refundedManually` dans la réponse), commande `RETURNED` si total, e-mail de remboursement ; commande puis retour verrouillés. 409 `INVALID_RETURN_STATUS_TRANSITION` si rien n'est en attente (bon d'achat, Stripe déjà accepté, autre statut). (4) **Prompt front** `docs/front/prompt-retours-bon-achat-factures.md` (5 lots : demande de retour avec case d'accord bon d'achat, suivi, bon d'achat au paiement, factures / avoirs PDF, back-office dont la nouvelle page). L'IT a trouvé une `LazyInitializationException` (relecture hors transaction), corrigée par `ReturnRequestService.getForAdmin`. Tests : `mvnw test` 3 398 / 0 échec / 17 ignorés ; `ReturnFlowIT` 15/15 (+1) ; suite IT complète et seuil JaCoCo `verify` non relancés. `docs/openapi/openapi.yaml` n'est plus tenu à jour depuis TVA 1/2 (le front régénère depuis le backend lancé).
 
@@ -111,6 +113,15 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 ## 2. Tâches faites / tâches suivantes
 
 ### Faites (cette phase de travail)
+
+- **2026-12-22 (nuit) — `refund.failed` + alertes admin.**
+  - `StripeEventType.REFUND_FAILED`, `PaymentWebhookServiceImp.handleRefundFailed` → `RefundFailureService(Imp)` (nouveau).
+  - `ReturnRefundTransactionalDelegate.reopenFailedRefundWithinTransaction` ; alerte à l'abandon dans `countFailure` ; clé par série (`ReturnRefundUtils.idempotencyKey(..., generation)`, `returnUuidOf`).
+  - Données : `returnRequestTable.refundGeneration`, `paymentTable.idempotencyKey` VARCHAR(80), `notificationType` + `RETURN_REFUND_FAILED` (schéma, section « refund.failed »).
+  - Alertes admin : `AdminAlertType`, `AdminAlertDto`, `AdminAlertEvent`, `AdminAlertListener`, `AdminAlertService(Imp)`, `email/admin-alert.html`, `EmailTemplateType` / `NotificationSubject.ADMIN_ALERT`.
+  - Client : `RETURN_REFUND_FAILED` (`ReturnRefundFailedEvent`, `ReturnRefundFailedNotification`, `email/return-refund-failed.html`, texte Web Push).
+  - Tests : voir PLAN.md ; `ReturnFlowIT.refundFailedAtTheBankReopensTheReturn`.
+  - Docs : `docs/returns.md`, `docs/front/prompt-retours-bon-achat-factures.md`, Postman (description du webhook).
 
 - **2026-12-22 (fin) — Retours 3/3 : suivi admin des remboursements en échec + prompt front.**
   - Données : `ReturnRequestEntity.manualRefundNote` (`returnRequestTable`, schéma), `ReturnRequestResponseDto.refundedManually`, `ReturnRefundFailureResponseDto`, `ReturnManualRefundRequestDto`.
@@ -411,6 +422,7 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 
 ### À faire / pistes ouvertes (non traitées, non priorisées)
 
+- **Prochaines sessions (mis à jour 2026-12-22, après `refund.failed`)** : (1) récapitulatif admin, partie 1 : service « état de l'app » (ventes, commandes, retours / remboursements, bons d'achat, fidélité, top produits, incidents) + `GET /admin/dashboard` ; partie 2 : job quotidien + e-mail admin (réutilise `AdminAlertService` / `cybertech.admin.alert.recipients`) ; (2) e-mails de commande / paiement avec la part payée par bon d'achat ; (3) éventuellement endpoint admin « convertir en bon d'achat » pour un remboursement refusé par la banque ; (4) régénérer `docs/openapi/openapi.yaml` ; (5) côté front : `docs/front/prompt-retours-bon-achat-factures.md`.
 - **Prochaines sessions (mis à jour 2026-12-22, après retours 3/3)** : (1) e-mails de commande / paiement avec la part payée par bon d'achat ; (2) alerte active des remboursements abandonnés (e-mail admin ou résumé quotidien) ; (3) éventuellement `/admin/credit-notes` ; (4) régénérer `docs/openapi/openapi.yaml` ; (5) côté front : dérouler `docs/front/prompt-retours-bon-achat-factures.md`.
 - **Prochaines sessions (mis à jour 2026-12-22, après lot C2b)** : (1) retours 3/3 : prompt front (dont bon d'achat : case au paiement, page « Mon bon d'achat », parts bon / carte), suivi admin des remboursements abandonnés ; (2) e-mails de commande / paiement avec la part payée par bon ; (3) éventuellement `/admin/credit-notes`.
 - **Prochaines sessions (mis à jour 2026-12-22, après lot C2)** : (1) TVA 2/2 lot C2b : retour d'une commande payée en partie par bon d'achat (part bon rendue au bon, reste remboursé sur la carte, e-mail ; `ReturnSettlementTransactionalDelegateImp.remainingNetPaid`, `ReturnRefundTransactionalDelegateImp`) ; (2) retours 3/3 : prompt front, suivi admin des remboursements abandonnés ; (3) éventuellement `/admin/credit-notes`.
@@ -435,7 +447,7 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 - `dataLoader.py` / `laptopScrapper.py` : les noms d'images ne dépendent que du titre, donc deux produits au même titre s'écrasent les photos et le loader les envoie deux fois (constaté le 2026-10-02, non corrigé).
 
 
-- **Limite connue, non traitée** : un remboursement `pending` qui échoue ENSUITE chez Stripe (événement `charge.refund.updated` / `refund.failed`) n'est pas écouté — la ligne `REFUND` reste `PROCESSING` et compte comme remboursée. Rare pour des cartes.
+- **Limite connue** : un remboursement qui échoue ENSUITE chez Stripe : **traité le 2026-12-22** (`refund.failed`, voir `docs/returns.md`). `charge.refund.updated` reste non écouté (`refund.failed` suffit pour l'échec).
 
 - **`FlashSaleSimulation` / `BrowseToOrderSimulation`** utilisent un unique `AUTH_TOKEN` statique pour tous les VUs — le `userFeeder` de `BrowseToOrderSimulation` est chargé mais jamais référencé. Invalide en partie la prémisse "multi-utilisateurs" des deux scénarios, en particulier `FlashSaleSimulation` qui est censé tester la contention stock inter-acheteurs et teste en réalité la contention panier d'un seul compte.
 - Sort du branch de sauvegarde `claude/session-2026-09-25-fixes` (contient les 7 commits désormais supersédés par la reconciliation) : à garder ou supprimer, décision non prise.
@@ -453,6 +465,8 @@ Le focus explicite du propriétaire du projet : fiabiliser en priorité le parco
 ---
 
 ## 3. Remarques
+
+- **`refund.failed` + alertes admin (2026-12-22)** : (1) un retour rouvert passe de `REFUNDED` à `ACCEPTED` : le client a reçu « remboursé », puis « n'a pas abouti » ; le front doit garder un libellé neutre. (2) Le montant de l'avoir ne change pas (la marchandise est revenue, seul le versement manque). (3) Les remboursements de commande annulée ou réduite ne changent pas de statut : alerte seulement, à régler à la main. (4) Les e-mails admin ne passent pas par `notificationTable` (pas de relance, pas d'historique) : un échec SMTP est loggé en ERROR, la liste admin reste la source de vérité. (5) Base de dev existante : `notificationType` est un ENUM MySQL créé par Hibernate, à recréer ou modifier pour `RETURN_REFUND_FAILED` (`ddl-auto=update` ne le change pas) ; idem `idempotencyKey` VARCHAR(80) et `refundGeneration`. (6) Testable en mode test Stripe avec la carte `4000 0000 0000 5126`.
 
 - **Retours 3/3 (2026-12-22)** : (1) pas d'alerte active : un remboursement abandonné ne se voit que dans `GET /admin/returns/refund-failures` (et le log ERROR). (2) La liste montre aussi les retours encore en cours de reprise (`abandoned = false`), pour suivre un incident Stripe. (3) Le règlement manuel ne touche pas Stripe : si une partie avait déjà été remboursée par Stripe (commande payée en deux fois), `outstandingCardRefund` dit ce qui restait, la note doit couvrir ce reste. (4) L'e-mail envoyé après un règlement manuel est le même que pour un remboursement carte (« apparaît sur votre moyen de paiement »), à adapter si le règlement se fait par virement. (5) La relance remet le compteur à 0 : le job reprend une série complète si elle échoue encore.
 - **Retour d'une commande payée par bon (2026-12-22, lot C2b)** : (1) la remarque (1) du lot C2 est close. (2) Partage **carte d'abord** (cohérent avec `updateOrder`) : un retour partiel rembourse la carte tant qu'il reste du payé carte, le bon n'est rendu qu'ensuite. (3) La part bon est rendue **à l'acceptation**, même si le remboursement carte échoue ensuite (relancé par `RETURNS_UPDATE_JOB`, abandon après le maximum : à rembourser à la main, comme avant). (4) Rendue aux lots d'origine : un lot déjà échu la fait expirer au passage suivant du job (comme les annulations). (5) Retour en bon d'une commande payée en partie par bon : la phrase « utilisable pendant 12 mois » de l'e-mail vaut pour la part nouvelle ; la part rendue garde la date d'origine (dite dans la phrase au-dessus). (6) Les points de fidélité retirés au retour sont inchangés (calculés sur le remboursement total).

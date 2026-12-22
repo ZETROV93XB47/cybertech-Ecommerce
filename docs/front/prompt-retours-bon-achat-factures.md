@@ -85,6 +85,9 @@ restent `REQUESTED` en attendant la décision d'un admin.
     « dont x € rendus à votre bon d'achat (date de validité d'origine) » et le reste « remboursé
     sur votre carte » (ou « crédité sur votre bon d'achat » pour `STORE_CREDIT`) ;
   - `ACCEPTED` en carte : « Remboursement en cours ». `REFUNDED` : « Remboursé le … ».
+  - un retour `REFUNDED` peut redevenir `ACCEPTED` (`refundedAt` nul) si la banque refuse le
+    remboursement après coup (le client reçoit un e-mail « Le remboursement de votre retour n'a
+    pas abouti ») : garde le libellé « Remboursement en cours », sans message d'erreur technique.
   - `refundedManually = true` : remboursé par le service client, hors carte. Libellé neutre
     « Remboursé par notre service client ».
 - **Avoir** : `creditNoteNumber`, et lien PDF `GET /credit-notes/{creditNoteUuid}/pdf` quand il
@@ -139,7 +142,9 @@ restent `REQUESTED` en attendant la décision d'un admin.
   plus anciens d'abord) :
   - colonnes `returnUuid`, `orderUuid`, `customerEmail`, `refundAmount`,
     `outstandingCardRefund`, `refundAttempts` / `maxAttempts`, `refundLastError`, `acceptedAt` ;
-  - badge « Abandonné » si `abandoned = true` ;
+  - badge « Abandonné » si `abandoned = true` ; badge « Refusé par la banque » si
+    `refundLastError` commence par `Refund failed at the bank` (carte du client fermée ou expirée :
+    la relance n'a de sens qu'avec une carte valable, sinon rembourser autrement) ;
   - action « Relancer » : `POST /admin/returns/{uuid}/retry-refund`. La réponse dit si Stripe a
     accepté (`refundRequestedAt` renseigné) ou si l'échec continue ;
   - action « Marquer remboursé à la main » : modale avec une note obligatoire (1 à 500

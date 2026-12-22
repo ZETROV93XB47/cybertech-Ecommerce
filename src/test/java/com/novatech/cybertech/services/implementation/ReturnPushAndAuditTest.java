@@ -46,7 +46,8 @@ class ReturnPushAndAuditTest {
             "RETURN_APPROVED|Retour accepté|Votre retour est accepté : déposez le colis chez DHL, suivi RET-DHL-0123456789AB.",
             "RETURN_RECEIVED|Colis retour reçu|Nous avons reçu votre colis retour, il va être inspecté.",
             "RETURN_REFUSED|Retour refusé|Votre retour a été refusé après inspection : scratched",
-            "RETURN_REFUNDED|Retour remboursé|Votre retour a été remboursé : 45.00 €."
+            "RETURN_REFUNDED|Retour remboursé|Votre retour a été remboursé : 45.00 €.",
+            "RETURN_REFUND_FAILED|Remboursement non abouti|Votre banque a refusé le remboursement de 45.00 € : nous revenons vers vous pour vous rembourser."
     })
     void push_textPerReturnStep_opensTheOrder(final NotificationType type, final String title, final String body) {
         new PushNotificationProcessor(deliveryService).sendMessage(context(type));

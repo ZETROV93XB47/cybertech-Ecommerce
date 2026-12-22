@@ -19,7 +19,9 @@ public enum EmailTemplateType {
     RETURN_APPROVED(NotificationSubject.RETURN_APPROVED, "email/return-approved"),
     RETURN_RECEIVED(NotificationSubject.RETURN_RECEIVED, "email/return-received"),
     RETURN_REFUSED(NotificationSubject.RETURN_REFUSED, "email/return-refused"),
-    RETURN_REFUNDED(NotificationSubject.RETURN_REFUNDED, "email/return-refunded");
+    RETURN_REFUNDED(NotificationSubject.RETURN_REFUNDED, "email/return-refunded"),
+    RETURN_REFUND_FAILED(NotificationSubject.RETURN_REFUND_FAILED, "email/return-refund-failed"),
+    ADMIN_ALERT(NotificationSubject.ADMIN_ALERT, "email/admin-alert");
 
     private final NotificationSubject notificationSubject;
     private final String templatePath;

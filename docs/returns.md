@@ -193,7 +193,8 @@ que la part carte ; sans part carte, le retour passe `REFUNDED` aussitôt. Déta
   `abandoned` (le job a abandonné), `refundLastError`, `acceptedAt`.
 - `POST /admin/returns/{uuid}/retry-refund` : remet `refundAttempts` à 0 et redemande le
   remboursement tout de suite, avec les mêmes clés d'idempotence (Stripe ne rembourse jamais deux
-  fois). Nouvel échec : compté comme d'habitude, le job reprend une nouvelle série.
+  fois), sauf après un `refund.failed` : nouvelle série de clés (voir plus bas). Nouvel échec :
+  compté comme d'habitude, le job reprend une nouvelle série.
 - `POST /admin/returns/{uuid}/refunded-manually` (`{"note": "..."}`, 1 à 500 caractères) : le
   client a été remboursé hors Stripe (virement, tableau de bord Stripe). Le retour passe
   `REFUNDED` (`manualRefundNote`, `refundedManually = true` dans la réponse), `returnedAmount`
@@ -202,6 +203,56 @@ que la part carte ; sans part carte, le retour passe `REFUNDED` aussitôt. Déta
 - 409 `INVALID_RETURN_STATUS_TRANSITION` pour les deux actions si le retour n'est pas `ACCEPTED`,
   s'il est remboursé en bon d'achat, ou si Stripe a déjà accepté le remboursement (attendre sa
   confirmation) ; 404 `RETURN_REQUEST_NOT_FOUND` s'il n'existe pas.
+
+### Remboursement refusé par la banque (`refund.failed`)
+
+Stripe accepte presque toujours un remboursement carte sur-le-champ (`succeeded`), puis la banque
+du client peut le refuser des jours plus tard (carte fermée ou expirée) : l'argent revient sur le
+solde Stripe et Stripe envoie `refund.failed` (`failure_reason` : `expired_or_canceled_card`,
+`lost_or_stolen_card`, `unknown`...). Le webhook (`RefundFailureService`, dans sa transaction) :
+
+- retrouve la ligne REFUND par l'identifiant du remboursement (`re_...`) ; inconnue : événement
+  d'une autre intégration du compte Stripe partagé, ignoré et non enregistré. Déjà `FAILED` /
+  `CANCELED` : doublon, rien ne change ;
+- verrouille la commande, passe la ligne `FAILED` (elle ne compte plus dans les montants
+  remboursés) ;
+- remboursement d'un retour (clé `return-<uuid>...`) : le retour redevient `ACCEPTED` avec son
+  remboursement à redemander (`refundRequestedAt` nul), qu'il ait été `ACCEPTED` en attente ou déjà
+  `REFUNDED` (alors `refundedAt` effacé, `returnedAmount` de la commande diminué, commande
+  `RETURNED` → `DELIVERED` pour un retour total : le règlement suivant les remet). `refundAttempts`
+  est mis au maximum, sans relance automatique (la même carte refuserait encore),
+  `refundLastError` donne la raison de Stripe, `refundGeneration` + 1. Le retour apparaît dans
+  `GET /admin/returns/refund-failures`, marqué `abandoned`. E-mail / SMS / Web Push
+  `RETURN_REFUND_FAILED` au client, alerte admin `RETURN_REFUND_FAILED` ;
+- autre remboursement (commande annulée ou réduite) : alerte admin `ORDER_REFUND_FAILED`
+  seulement, le statut de la commande ne change pas.
+
+Ensuite l'admin rembourse autrement puis `refunded-manually`, ou relance (`retry-refund`) si la
+carte est de nouveau valable. La relance utilise une nouvelle série de clés d'idempotence
+(`return-<uuid>-r<refundGeneration>`) : sous l'ancienne clé, Stripe rejouerait pendant 24 h le
+remboursement échoué au lieu d'en créer un. Aucun risque de double remboursement : le
+remboursement échoué n'a rien versé. Un retour réglé à la main n'est jamais rouvert (alerte
+admin seulement).
+
+En mode test Stripe, la carte `4000 0000 0000 5126` donne un remboursement qui échoue après coup.
+`stripe listen` transmet `refund.failed` sans réglage ; un endpoint configuré dans le tableau de
+bord Stripe doit l'avoir dans ses événements.
+
+### Alertes admin
+
+E-mail `[Cybertech admin] Action requise : <titre>` (`templates/email/admin-alert.html`) à chaque
+adresse de `cybertech.admin.alert.recipients` (liste séparée par des virgules ; vide : rien
+envoyé, log WARN), après le commit (`AdminAlertListener`) :
+
+| Type | Quand |
+|---|---|
+| `RETURN_REFUND_ABANDONED` | la reprise atteint `refund-max-attempts` échecs (une fois par série : une relance admin en ouvre une nouvelle) |
+| `RETURN_REFUND_FAILED` | `refund.failed` d'un remboursement de retour, retour rouvert |
+| `ORDER_REFUND_FAILED` | `refund.failed` d'un autre remboursement, ou d'un retour non rouvert (réglé à la main) |
+
+Contenu : retour, commande, e-mail du client, montant restant à rembourser, tentatives, erreur,
+date et action à mener. Pas de relance : un envoi en échec est loggé en ERROR, le retour reste
+dans la liste admin.
 
 ## Notifications
 
@@ -214,8 +265,9 @@ Email ou SMS sur le canal du client, plus Web Push à chaque navigateur abonné,
 | `RETURN_RECEIVED` | colis reçu | Nous avons reçu votre colis retour - Cybertech | « Colis retour reçu » : il va être inspecté. |
 | `RETURN_REFUSED` | refus après inspection | Votre retour a été refusé après inspection - Cybertech | « Retour refusé » : `<motif>` |
 | `RETURN_REFUNDED` | remboursement confirmé | Votre retour a été remboursé - Cybertech | « Retour remboursé » : `<montant>` €. |
+| `RETURN_REFUND_FAILED` | `refund.failed` : la banque a refusé le remboursement | Le remboursement de votre retour n'a pas abouti - Cybertech | « Remboursement non abouti » : votre banque a refusé le remboursement de `<part carte>` €. |
 
-Gabarits : `templates/email/return-{approved,received,refused,refunded}.html`. Le Web Push ouvre
+Gabarits : `templates/email/return-{approved,received,refused,refunded,refund-failed}.html`. Le Web Push ouvre
 la commande.
 
 ## API
@@ -285,6 +337,8 @@ cybertech.returns.refund-max-attempts=5
 cybertech.returns.refund-confirmation-delay=1h
 ```
 
+Dans `application.properties` : `cybertech.admin.alert.recipients=${ADMIN_ALERT_RECIPIENTS:admin@cybertech.local}`.
+
 ## Données
 
 - `ReturnRequestEntity` (`returnRequestTable`) et `ReturnItemEntity` (`returnItemTable`),
@@ -310,7 +364,9 @@ cybertech.returns.refund-confirmation-delay=1h
 - Collection Postman du circuit complet : **faite le 2026-12-17** (dossier `Returns`).
 - Prompt front : **fait le 2026-12-22** (`docs/front/prompt-retours-bon-achat-factures.md`).
 - Suivi admin des remboursements abandonnés : **fait le 2026-12-22** (voir « Suivi admin des
-  remboursements en échec »). Pas d'alerte active (e-mail admin) : la liste est à consulter.
+  remboursements en échec »).
+- Alerte admin et `refund.failed` : **faits le 2026-12-22** (voir « Remboursement refusé par la
+  banque » et « Alertes admin »).
 
 ## À faire côté front
 
@@ -325,6 +381,9 @@ cybertech.returns.refund-confirmation-delay=1h
 - Back-office : liste filtrable, boutons « Accepter » / « Refuser » (motif obligatoire) sur un
   retour `REQUESTED`, et « Inspection : valider / refuser (motif) » sur un retour `RECEIVED`.
 - Back-office : page « Remboursements en échec » (`GET /admin/returns/refund-failures`), boutons
-  « Relancer » et « Marquer remboursé à la main » (note obligatoire).
+  « Relancer » et « Marquer remboursé à la main » (note obligatoire). Un `refundLastError`
+  commençant par `Refund failed at the bank` signale un `refund.failed` (carte refusée).
+- Suivi client : un retour remboursé peut redevenir `ACCEPTED` (`refundedAt` nul) après un
+  `refund.failed` ; afficher « Remboursement en cours de régularisation ».
 - Détail complet : `docs/front/prompt-retours-bon-achat-factures.md`.
 - `npm run gen:api`.

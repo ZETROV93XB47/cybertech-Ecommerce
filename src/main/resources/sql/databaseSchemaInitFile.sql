@@ -81,7 +81,7 @@ CREATE TABLE paymentAttemptTable
     transactionType VARCHAR(255)  NOT NULL, -- EnumType.STRING (PAYMENT, REFUND)
     status         VARCHAR(255)   NOT NULL, -- EnumType.STRING
     stripePaymentID    VARCHAR(255),
-    idempotencyKey VARCHAR(64)    NOT NULL,
+    idempotencyKey VARCHAR(80)    NOT NULL,
     createdAt      DATETIME       NOT NULL,
     updatedAt      DATETIME,
 
@@ -854,3 +854,13 @@ ALTER TABLE returnRequestTable
 -- ============================================================================================
 ALTER TABLE returnRequestTable
     ADD COLUMN manualRefundNote VARCHAR(500) NULL; -- remboursement réglé à la main par un admin (hors Stripe) : comment
+
+-- ============================================================================================
+-- refund.failed : remboursement accepté par Stripe puis échoué à la banque (docs/returns.md)
+-- ============================================================================================
+ALTER TABLE returnRequestTable
+    ADD COLUMN refundGeneration INT NOT NULL DEFAULT 0; -- remboursements échoués après acceptation : série des clés d'idempotence suivantes (-r<n>)
+-- paymentTable.idempotencyKey passe à VARCHAR(80) (suffixe -r<n>), voir la création de la table.
+-- notificationTable (créée par Hibernate) : notificationType gagne RETURN_REFUND_FAILED. Une base de
+-- dev existante garde l'ancien ENUM (ddl-auto=update ne le modifie pas) : la recréer, ou
+--   ALTER TABLE notificationTable MODIFY notificationType ENUM(..., 'RETURN_REFUND_FAILED') NOT NULL;

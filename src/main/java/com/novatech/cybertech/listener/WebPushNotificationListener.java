@@ -13,6 +13,7 @@ import com.novatech.cybertech.dto.data.ReturnNotificationPayload;
 import com.novatech.cybertech.events.ReturnApprovedEvent;
 import com.novatech.cybertech.events.ReturnEvent;
 import com.novatech.cybertech.events.ReturnReceivedEvent;
+import com.novatech.cybertech.events.ReturnRefundFailedEvent;
 import com.novatech.cybertech.events.ReturnRefundedEvent;
 import com.novatech.cybertech.events.ReturnRefusedEvent;
 import com.novatech.cybertech.utils.ReturnEventUtils;
@@ -146,6 +147,12 @@ public class WebPushNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReturnRefunded(final ReturnRefundedEvent event) {
         pushReturnNotification(event, NotificationType.RETURN_REFUNDED);
+    }
+
+    @Async(APPLICATION_ASYNC_TASK_EXECUTOR)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReturnRefundFailed(final ReturnRefundFailedEvent event) {
+        pushReturnNotification(event, NotificationType.RETURN_REFUND_FAILED);
     }
 
     /** One return notification per subscribed browser of the customer. */
